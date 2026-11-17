@@ -1,5 +1,7 @@
 # MDRead
 
+English | [繁體中文](README.zh-TW.md)
+
 A read-only Markdown surface for macOS. Drop a file, open it from the shell, or
 hand it over from an agent — headings, tables, Mermaid diagrams, highlighted
 code and KaTeX math all render locally, with no network access.
