@@ -1,0 +1,136 @@
+# MDRead
+
+[繁體中文](README.md) | English
+
+A read-only Markdown surface for macOS. Drop a file, open it from the shell, or
+hand it over from an agent — headings, tables, Mermaid diagrams, highlighted
+code and KaTeX math all render locally, with no network access.
+
+Built as a native AppKit/SwiftUI shell around one `WKWebView`. The rendering
+pipeline is deliberately boring: cmark-gfm parses, a small visitor emits HTML,
+and a strict-CSP page paints it.
+
+## Why
+
+Reading a `.md` file should not mean opening an editor. MDRead is the read side
+of a writing workflow: the editor stays the editor, and this handles the reading
+— measured line length, real typographic hierarchy, diagrams that stay sharp.
+
+## What it does
+
+| Capability | Implementation |
+| --- | --- |
+| GFM parsing | `swift-markdown` (cmark-gfm) with a hand-written HTML visitor |
+| Diagrams | Mermaid 12, 18 diagram types, full-screen pan/zoom |
+| Code | highlight.js 11, 190+ languages, hover-to-copy |
+| Math | KaTeX 0.19, `$…$` and `$$…$$` |
+| Tables | Full-screen expand for wide ones |
+| Outline | Sidebar TOC with scroll-sync and word/reading-time counts |
+| Live reload | FSEvents watcher, coalesced, survives atomic saves |
+| PDF | Single continuous page, keeps the active theme, no watermark |
+| Themes | Light / dark token sets, follows the system by default |
+| URL scheme | `mdread://open?path=/absolute/file.md` |
+
+Everything ships in the bundle. The page runs under
+`default-src 'none'` and loads assets from a private `mdread-res://` scheme, so
+a document cannot phone home.
+
+## Build
+
+```bash
+brew install xcodegen      # once
+./scripts/smoke.sh         # generate, build, render a PNG and a PDF, assert both
+```
+
+Or by hand:
+
+```bash
+xcodegen generate
+xcodebuild -project MDRead.xcodeproj -scheme MDRead -configuration Debug \
+           -derivedDataPath ./build build
+open ./build/Build/Products/Debug/MDRead.app
+```
+
+Requires macOS 14+ and Xcode 16+.
+
+## Run
+
+```bash
+# open a document
+open -a MDRead.app --args --open /path/to/file.md
+
+# headless render (used by the smoke test)
+MDRead --open file.md --snapshot /tmp/page.png --snapshot-window --snapshot-delay 3
+
+# headless PDF
+MDRead --open file.md --export-pdf /tmp/doc.pdf
+
+# dump the rendered HTML body
+MDRead --open file.md --dump-html /tmp/render.html
+```
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘O | Open |
+| ⌘F | Find in document |
+| ⌘R | Reload |
+| ⌘+ / ⌘− / ⌘0 | Zoom in / out / actual size |
+| ⇧⌘P | Export as PDF |
+| ⌥⌘S | Toggle outline |
+
+## Layout
+
+```
+Sources/MDRead/
+  MDReadApp.swift          App entry, menu commands, URL/file intake
+  ContentView.swift        Window layout, drop target, find, export
+  ReaderToolbar.swift      In-window chrome (not an NSToolbar)
+  SidebarView.swift        Outline with scroll-sync
+  MarkdownRenderer.swift   Markup visitor → HTML body
+  HTMLTemplate.swift       Document shell, CSP nonce, asset tags
+  AssetSchemeHandler.swift mdread-res:// page / vendor / local-image routes
+  MarkdownWebView.swift    WKWebView wrapper + JS bridge
+  DocumentModel.swift      Load, render, watch, reload
+  PDFExporter.swift        Off-screen render → single-page PDF
+  AppSettings.swift        Theme, zoom, sidebar persistence
+Resources/
+  web/reader.css           Reading surface, light + dark token sets
+  web/reader.js            Copy, overlays, scrollspy, Mermaid, KaTeX
+  vendor/                  mermaid, highlight.js, katex (+ fonts)
+```
+
+## Differences from MacMD Viewer
+
+- Math renders (KaTeX). MacMD does not.
+- PDF export is one continuous page by design.
+- Open source; the render pipeline is readable end to end.
+
+## Pitfalls
+
+- **Never keep two builds of the same bundle identifier on disk.** LaunchServices
+  treats them as competing registrations and the Quick Look extension stops being
+  selected at random. `scripts/smoke.sh` asserts there is exactly one.
+- Quick Look runs the preview in a sandboxed `WKWebView` **with JavaScript
+  disabled**. Anything script-driven (KaTeX, Mermaid, highlight.js) has to be
+  resolved before the page is handed over — see `Sources/Shared/MathRenderer.swift`.
+
+- **`QLIsDataBasedPreview = true` means Finder renders `providePreview`'s HTML
+  reply and never uses the extension's web view.** That reply must be fully
+  self-contained: no stylesheet links, no scripts. `InlineStyler` writes the
+  theme into each tag's `style` attribute for this reason. Debugging the web
+  view path (CSS probes, longer waits) changes nothing.
+- Quick Look builds must set `ENABLE_DEBUG_DYLIB: NO`, be signed with a real
+  development identity, and the other markdown Quick Look extensions
+  (Obsidian, WPS) may need `pluginkit -e ignore -i <id>` to stop them winning.
+
+## Known limits
+
+- No editing, by design.
+- Quick Look preview has no Mermaid or code syntax colouring (needs JS). Math is pre-rendered to MathML via JavaScriptCore.
+- The Quick Look extension is built and embedded (`MDReadQL.appex`, registered
+  with `pluginkit`), but macOS only adopts it from a Developer ID–signed build.
+  Under ad-hoc signing the system falls back to its own plain-text thumbnailer.
+  Signing with a real certificate is the remaining step for Space-to-preview.
+- Footnotes are parsed but rendered inline without back-references.
