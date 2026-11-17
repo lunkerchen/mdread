@@ -8,6 +8,7 @@ struct MarkdownWebView: NSViewRepresentable {
     var model: DocumentModel
     var zoom: Double
     var theme: ThemeMode
+    var typography: String
     var box: WebViewBox
 
     var onActiveHeading: (String) -> Void
@@ -65,6 +66,10 @@ struct MarkdownWebView: NSViewRepresentable {
             webView.pageZoom = zoom
         }
 
+        if context.coordinator.appliedTypography != typography {
+            context.coordinator.applyTypography(typography, to: webView)
+        }
+
         if context.coordinator.appliedTheme != theme {
             context.coordinator.appliedTheme = theme
             context.coordinator.applyTheme(theme, to: webView)
@@ -87,6 +92,7 @@ struct MarkdownWebView: NSViewRepresentable {
         var handler: AssetSchemeHandler?
         var loadedKey: String = ""
         var appliedTheme: ThemeMode?
+        var appliedTypography = ""
         private var pendingScrollTarget: String?
 
         init(_ parent: MarkdownWebView) {
@@ -118,6 +124,18 @@ struct MarkdownWebView: NSViewRepresentable {
             webView.load(request)
         }
 
+        /// Applies now, and re-applies at the start of every later page load so a
+        /// reload does not flash the default typography.
+        func applyTypography(_ script: String, to webView: WKWebView) {
+            appliedTypography = script
+            let controller = webView.configuration.userContentController
+            controller.removeAllUserScripts()
+            controller.addUserScript(WKUserScript(
+                source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true
+            ))
+            webView.evaluateJavaScript(script)
+        }
+
         func applyTheme(_ theme: ThemeMode, to webView: WKWebView) {
             guard let value = theme.cssValue else {
                 webView.evaluateJavaScript("document.documentElement.style.removeProperty('color-scheme');")
@@ -145,6 +163,7 @@ struct MarkdownWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             Log.write("didFinish; bounds=\(webView.bounds)")
+            if !appliedTypography.isEmpty { webView.evaluateJavaScript(appliedTypography) }
             webView.evaluateJavaScript(
                 "JSON.stringify({sheets: document.styleSheets.length," +
                 " cssRules: (function(){try{return document.styleSheets[1] ? document.styleSheets[1].cssRules.length : -1}catch(e){return 'blocked'}})()," +

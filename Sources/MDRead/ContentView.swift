@@ -62,7 +62,7 @@ struct ContentView: View {
         .frame(minWidth: 720, minHeight: 480)
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .top) { findOverlay.padding(.top, 46) }
-        .overlay(alignment: .bottom) { statusBar }
+        .overlay(alignment: .bottom) { if settings.showsStatusBar { statusBar } }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers)
         }
@@ -97,10 +97,20 @@ struct ContentView: View {
             Text(exportError ?? "")
         }
         .preferredColorScheme(settings.theme.colorScheme)
+        .onChange(of: settings.liveReload, initial: true) { _, value in
+            model.liveReload = value
+        }
+        .onChange(of: model.url) { _, url in
+            if let url { settings.lastDocumentPath = url.path }
+        }
         .onAppear {
             Log.write("ContentView appeared")
             if let pending = PendingFile.drain() {
                 model.open(pending)
+            } else if settings.reopenLastDocument,
+                      let path = settings.lastDocumentPath,
+                      FileManager.default.fileExists(atPath: path) {
+                model.open(URL(fileURLWithPath: path))
             }
             // Launch order is not guaranteed; re-check once the run loop settles.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
@@ -125,6 +135,7 @@ struct ContentView: View {
                 model: model,
                 zoom: settings.zoom,
                 theme: settings.theme,
+                typography: settings.typographyScript,
                 box: box,
                 onActiveHeading: { activeHeading = $0 },
                 onExternalLink: { url in

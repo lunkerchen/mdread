@@ -34,6 +34,9 @@ final class DocumentModel {
 
     // MARK: - Internals
 
+    /// When false the file is read once; edits on disk are ignored until a manual reload.
+    var liveReload = true
+
     private var watcher: DispatchSourceFileSystemObject?
     private var watchDescriptor: Int32 = -1
 
@@ -114,6 +117,7 @@ final class DocumentModel {
         rescanWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, let url = self.url else { return }
+            guard self.liveReload else { return }
             self.reload()
             // Atomic saves replace the file; re-attach the watcher.
             if self.watcher == nil || self.watchDescriptor < 0 {
