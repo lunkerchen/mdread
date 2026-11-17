@@ -31,7 +31,7 @@ struct ReaderToolbar: View {
             .buttonStyle(.plain)
             .foregroundStyle(hasDocument ? .secondary : .tertiary)
             .disabled(!hasDocument)
-            .help("Toggle outline (⌥⌘S)")
+            .help(settings.t("help_outline") + " (⌥⌘S)")
 
             Text(title)
                 .font(.system(size: 12.5, weight: .medium))
@@ -48,7 +48,7 @@ struct ReaderToolbar: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help("Reload (⌘R)")
+                .help(settings.t("help_reload") + " (⌘R)")
 
                 Button(action: onFind) {
                     Image(systemName: "magnifyingglass")
@@ -56,7 +56,7 @@ struct ReaderToolbar: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .help("Find (⌘F)")
+                .help(settings.t("help_find") + " (⌘F)")
 
                 zoomControl
                 themeMenu
@@ -68,7 +68,7 @@ struct ReaderToolbar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(isExporting ? .tertiary : .secondary)
                 .disabled(isExporting)
-                .help("Export as PDF (⇧⌘P)")
+                .help(settings.t("help_export") + " (⇧⌘P)")
             }
 
             Button(action: onOpen) {
@@ -77,7 +77,7 @@ struct ReaderToolbar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Open (⌘O)")
+            .help(settings.t("help_open") + " (⌘O)")
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
@@ -129,7 +129,7 @@ struct ReaderToolbar: View {
                 Button {
                     settings.theme = mode
                 } label: {
-                    Label(mode.label, systemImage: mode.symbol)
+                    Label(settings.t(mode.labelKey), systemImage: mode.symbol)
                 }
             }
         } label: {
@@ -140,6 +140,6 @@ struct ReaderToolbar: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 22)
-        .help("Appearance")
+        .help(settings.t("sec_appearance"))
     }
 }

@@ -36,6 +36,8 @@ struct ContentView: View {
                 onToggleSidebar: { settings.showsSidebar.toggle() },
                 onReload: { model.reload() }
             )
+            // The traffic lights always sit at the left, so the chrome stays LTR.
+            .environment(\.layoutDirection, .leftToRight)
             Divider()
 
             HSplitView {
@@ -44,7 +46,7 @@ struct ContentView: View {
                     headings: model.headings,
                     activeID: activeHeading,
                     title: model.title,
-                    subtitle: model.subtitle,
+                    subtitle: settings.t("words_min_read", ["words": "\(model.wordCount)", "min": "\(model.readingMinutes)"]),
                     onSelect: { id in
                         if let webView = box.webView {
                             scroll(webView, to: id)
@@ -91,12 +93,14 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .mdreadRequestFind)) { _ in
             showFind.toggle()
         }
-        .alert("Export failed", isPresented: .constant(exportError != nil)) {
-            Button("OK") { exportError = nil }
+        .alert(settings.t("export_failed"), isPresented: .constant(exportError != nil)) {
+            Button(settings.t("ok")) { exportError = nil }
         } message: {
             Text(exportError ?? "")
         }
         .preferredColorScheme(settings.theme.colorScheme)
+        .environment(\.layoutDirection, settings.language.isRTL ? .rightToLeft : .leftToRight)
+        .onChange(of: settings.language) { _, _ in model.reload() }
         .onChange(of: settings.liveReload, initial: true) { _, value in
             model.liveReload = value
         }
@@ -154,7 +158,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Find in document", text: $findText)
+                TextField(settings.t("find_placeholder"), text: $findText)
                     .textFieldStyle(.plain)
                     .frame(width: 200)
                     .onSubmit { runFind(forward: true) }
@@ -196,12 +200,12 @@ struct ContentView: View {
                     .truncationMode(.middle)
                     .lineLimit(1)
                 Spacer(minLength: 12)
-                Text("\(model.wordCount) words · \(model.readingMinutes) min")
+                Text(settings.t("words_min", ["words": "\(model.wordCount)", "min": "\(model.readingMinutes)"]))
                 if let error = model.lastError {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 } else if let date = model.lastModified {
-                    Text("updated \(date.formatted(date: .omitted, time: .shortened))")
+                    Text(settings.t("updated", ["time": date.formatted(date: .omitted, time: .shortened)]))
                 }
             }
             .font(.caption)
@@ -221,7 +225,7 @@ struct ContentView: View {
         panel.allowsOtherFileTypes = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a Markdown file"
+        panel.message = settings.t("choose_md")
 
         if panel.runModal() == .OK, let url = panel.url {
             model.open(url)
@@ -265,7 +269,7 @@ struct ContentView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = model.title + ".pdf"
-        panel.message = "Export the rendered document"
+        panel.message = settings.t("export_msg")
 
         guard panel.runModal() == .OK, let destination = panel.url else { return }
 

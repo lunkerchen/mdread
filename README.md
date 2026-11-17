@@ -24,6 +24,7 @@ macOS 上的唯讀 Markdown 閱讀器。把檔案拖進視窗、從終端機開�
 | PDF | 單一連續長頁，沿用目前主題，無浮水印 |
 | 主題 | 淺色／深色，預設跟隨系統 |
 | URL scheme | `mdread://open?path=/絕對路徑/file.md` |
+| 介面語言 | 16 種語言可在設定中即時切換（含阿拉伯文右到左排版），翻譯存於 `Resources/i18n/strings.json` |
 
 所有資源都打包在 app 內。頁面在 `default-src 'none'` 下執行，資源透過私有的 `mdread-res://` scheme 載入，文件內容無法對外發出請求。
 
@@ -115,6 +116,7 @@ Resources/
   vendor/                  mermaid、highlight.js、katex（含字型）
 samples/                   測試用 Markdown
 scripts/smoke.sh           端對端冒煙測試
+scripts/check-i18n.py      驗證 16 種語言的翻譯是否完整
 ```
 
 ## 與 MacMD Viewer 的差異
@@ -129,6 +131,14 @@ scripts/smoke.sh           端對端冒煙測試
 - Quick Look 的預覽環境**不執行 JavaScript**。任何依賴腳本的東西（KaTeX、Mermaid、highlight.js）都得在交出頁面前處理好，見 `Sources/Shared/MathRenderer.swift`。
 - **`QLIsDataBasedPreview = true` 時，Finder 只渲染 `providePreview` 回傳的 HTML，不會使用擴充自己的 WebView。** 這份回傳內容必須自給自足：不能有樣式表連結，也不能有腳本。`InlineStyler` 因此把主題寫進每個標籤的 `style` 屬性。去調 WebView 那條路（CSS 探針、拉長等待）完全不會有效果。
 - Quick Look 的建置必須設 `ENABLE_DEBUG_DYLIB: NO`，用真正的開發身分簽署。
+
+## 多語系
+
+支援：English、繁體中文、简体中文、日本語、한국어、Español、Français、Deutsch、Português (Brasil)、Italiano、Русский、Türkçe、Nederlands、Bahasa Indonesia、Tiếng Việt、العربية，另有「跟隨系統」。
+
+- 設定（⌘,）→ 一般 → 語言，切換後立即生效。
+- 新增或修改翻譯：編輯 `Resources/i18n/strings.json`，再執行 `python3 scripts/check-i18n.py` 檢查每種語言是否齊全、佔位符是否一致。
+- 系統自己的選單（編輯、視窗等）與 app 名稱仍跟隨系統語言；文件內容不會被翻譯。
 
 ## 已知限制
 

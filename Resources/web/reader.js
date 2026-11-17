@@ -14,6 +14,12 @@
     if (handler) handler.postMessage(payload);
   }
 
+  // Interface strings are injected by the app as window.MDREAD_I18N.
+  function t(key, fallback) {
+    var table = window.MDREAD_I18N || {};
+    return table[key] || fallback;
+  }
+
   function el(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;
@@ -43,15 +49,15 @@
       block.appendChild(pre);
 
       var btn = el('button', 'code-copy-btn');
-      btn.title = 'Copy';
-      btn.setAttribute('aria-label', 'Copy code');
+      btn.title = t('w_copy', 'Copy');
+      btn.setAttribute('aria-label', t('w_copy', 'Copy'));
       btn.innerHTML = ICON_COPY;
 
       var timer = null;
       btn.addEventListener('click', function (event) {
         event.stopPropagation();
         post('copyCode', code.textContent.replace(/\n$/, ''));
-        btn.textContent = 'Copied';
+        btn.textContent = t('w_copied', 'Copied');
         btn.classList.add('copied');
         clearTimeout(timer);
         timer = setTimeout(function () {
@@ -79,15 +85,15 @@
     toolbar = el('div', 'md-toolbar');
 
     var out = el('button', 'md-btn', '\u2212');
-    out.title = 'Zoom out';
+    out.title = t('zoom_out', 'Zoom out');
     zoomLabel = el('span', 'md-level', '100%');
     var zin = el('button', 'md-btn', '+');
-    zin.title = 'Zoom in';
-    var fit = el('button', 'md-btn', 'Fit');
-    fit.title = 'Fit to view';
+    zin.title = t('zoom_in', 'Zoom in');
+    var fit = el('button', 'md-btn', t('w_fit', 'Fit'));
+    fit.title = t('w_fit', 'Fit');
     var spacer = el('div', 'spacer');
     var close = el('button', 'md-btn', '\u2715');
-    close.title = 'Close (Esc)';
+    close.title = t('w_close', 'Close') + ' (Esc)';
 
     toolbar.append(out, zoomLabel, zin, fit, spacer, close);
 
@@ -187,8 +193,8 @@
       if (!table) return;
 
       var btn = el('button', 'table-expand-btn');
-      btn.title = 'Open full screen';
-      btn.setAttribute('aria-label', 'Open table full screen');
+      btn.title = t('w_fullscreen', 'Open full screen');
+      btn.setAttribute('aria-label', t('w_fullscreen', 'Open full screen'));
       btn.innerHTML = ICON_EXPAND;
       btn.addEventListener('click', function (event) {
         event.stopPropagation();
@@ -203,8 +209,8 @@
   function wireMermaidDiagrams() {
     document.querySelectorAll('.markdown-body pre.mermaid').forEach(function (block) {
       var btn = el('button', 'mermaid-expand-btn');
-      btn.title = 'Open full screen';
-      btn.setAttribute('aria-label', 'Open diagram full screen');
+      btn.title = t('w_fullscreen', 'Open full screen');
+      btn.setAttribute('aria-label', t('w_fullscreen', 'Open full screen'));
       btn.innerHTML = ICON_EXPAND;
       btn.addEventListener('click', function (event) {
         event.stopPropagation();

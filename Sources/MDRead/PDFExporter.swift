@@ -13,9 +13,9 @@ enum PDFExporter {
 
         var errorDescription: String? {
             switch self {
-            case .noDocument: return "Open a document first."
-            case .emptyContent: return "The document rendered no content."
-            case .writeFailed(let reason): return "Could not write the PDF: \(reason)"
+            case .noDocument: return L10n.tr("err_nodoc")
+            case .emptyContent: return L10n.tr("err_empty")
+            case .writeFailed(let reason): return L10n.tr("err_write", ["reason": reason])
             }
         }
     }

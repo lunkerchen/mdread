@@ -8,11 +8,11 @@ enum ThemeMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var label: String {
+    var labelKey: String {
         switch self {
-        case .system: return "Match System"
-        case .light: return "Light"
-        case .dark: return "Dark"
+        case .system: return "theme_system"
+        case .light: return "theme_light"
+        case .dark: return "theme_dark"
         }
     }
 
@@ -46,11 +46,11 @@ enum BodyFont: String, CaseIterable, Identifiable {
     case sans, serif, mono
     var id: String { rawValue }
 
-    var label: String {
+    var labelKey: String {
         switch self {
-        case .sans: return "Sans-serif"
-        case .serif: return "Serif"
-        case .mono: return "Monospaced"
+        case .sans: return "font_sans"
+        case .serif: return "font_serif"
+        case .mono: return "font_mono"
         }
     }
 
@@ -70,12 +70,12 @@ enum ContentWidth: String, CaseIterable, Identifiable {
     case narrow, standard, wide, full
     var id: String { rawValue }
 
-    var label: String {
+    var labelKey: String {
         switch self {
-        case .narrow: return "Narrow"
-        case .standard: return "Standard"
-        case .wide: return "Wide"
-        case .full: return "Full width"
+        case .narrow: return "width_narrow"
+        case .standard: return "width_standard"
+        case .wide: return "width_wide"
+        case .full: return "width_full"
         }
     }
 
@@ -122,6 +122,20 @@ final class AppSettings {
     }
     var contentWidth: ContentWidth { didSet { save(contentWidth.rawValue, Keys.width) } }
 
+    // MARK: Language
+
+    var language: AppLanguage {
+        didSet {
+            save(language.rawValue, Keys.language)
+            L10n.current = language
+        }
+    }
+
+    /// Reading `language` here makes every caller re-render when it changes.
+    func t(_ key: String, _ args: [String: String] = [:]) -> String {
+        L10n.tr(key, args, language: language)
+    }
+
     // MARK: Behaviour
 
     var showsSidebar: Bool { didSet { save(showsSidebar, Keys.sidebar) } }
@@ -146,6 +160,7 @@ final class AppSettings {
         static let liveReload = "mdread.liveReload"
         static let reopen = "mdread.reopenLast"
         static let lastPath = "mdread.lastPath"
+        static let language = "mdread.language"
     }
 
     enum Default {
@@ -157,6 +172,7 @@ final class AppSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         theme = ThemeMode(rawValue: defaults.string(forKey: Keys.theme) ?? "") ?? .system
+        language = AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system
         zoom = min(3.0, max(0.5, defaults.object(forKey: Keys.zoom) as? Double ?? Default.zoom))
         fontFamily = BodyFont(rawValue: defaults.string(forKey: Keys.font) ?? "") ?? .sans
         fontSize = min(24, max(12, defaults.object(forKey: Keys.fontSize) as? Double ?? Default.fontSize))
@@ -167,6 +183,7 @@ final class AppSettings {
         liveReload = defaults.object(forKey: Keys.liveReload) as? Bool ?? true
         reopenLastDocument = defaults.object(forKey: Keys.reopen) as? Bool ?? false
         lastDocumentPath = defaults.string(forKey: Keys.lastPath)
+        L10n.current = language
     }
 
     private func save(_ value: Any, _ key: String) {
@@ -188,6 +205,7 @@ final class AppSettings {
           s.setProperty('--measure','\(contentWidth.css)');
           s.setProperty('--font-body',"\(fontFamily.css)");
         })(document.documentElement.style);
+        window.MDREAD_I18N = \(L10n.webStrings(language: language));
         """
     }
 
@@ -210,6 +228,7 @@ final class AppSettings {
     func resetAll() {
         resetReading()
         theme = .system
+        language = .system
         showsSidebar = true
         showsStatusBar = true
         liveReload = true

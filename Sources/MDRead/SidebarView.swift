@@ -4,6 +4,8 @@ import SwiftUI
 /// scroll position reported by the page.
 struct SidebarView: View {
 
+    @Environment(AppSettings.self) private var settings
+
     let headings: [MarkdownRenderer.Section]
     let activeID: String?
     let title: String
@@ -17,10 +19,10 @@ struct SidebarView: View {
 
             if headings.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("No headings")
+                    Text(settings.t("no_headings"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Text("Add `##` levels to build an outline.")
+                    Text(.init(settings.t("no_headings_hint")))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -84,7 +86,7 @@ struct SidebarView: View {
                     .fill(isActive ? Color.accentColor : .clear)
                     .frame(width: 2.5, height: 15)
 
-                Text(heading.text.isEmpty ? "Untitled" : heading.text)
+                Text(heading.text.isEmpty ? settings.t("untitled") : heading.text)
                     .font(font(for: heading.level))
                     .foregroundStyle(isActive ? Color.primary : Color.secondary)
                     .lineLimit(2)

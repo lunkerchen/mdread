@@ -6,11 +6,12 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            general.tabItem { Label("General", systemImage: "gearshape") }
-            reading.tabItem { Label("Reading", systemImage: "textformat.size") }
-            about.tabItem { Label("About", systemImage: "info.circle") }
+            general.tabItem { Label(settings.t("tab_general"), systemImage: "gearshape") }
+            reading.tabItem { Label(settings.t("tab_reading"), systemImage: "textformat.size") }
+            about.tabItem { Label(settings.t("tab_about"), systemImage: "info.circle") }
         }
-        .frame(width: 500, height: 440)
+        .frame(width: 500, height: 520)
+        .environment(\.layoutDirection, settings.language.isRTL ? .rightToLeft : .leftToRight)
     }
 
     // MARK: General
@@ -19,29 +20,42 @@ struct SettingsView: View {
         @Bindable var settings = settings
 
         return Form {
-            Section("Appearance") {
-                Picker("Theme", selection: $settings.theme) {
+            Section(settings.t("sec_language")) {
+                Picker(settings.t("sec_language"), selection: $settings.language) {
+                    Text(settings.t("theme_system")).tag(AppLanguage.system)
+                    Divider()
+                    ForEach(AppLanguage.allCases.filter { $0 != .system }) { lang in
+                        Text(lang.nativeName ?? "").tag(lang)
+                    }
+                }
+                Text(settings.t("language_note"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section(settings.t("sec_appearance")) {
+                Picker(settings.t("theme"), selection: $settings.theme) {
                     ForEach(ThemeMode.allCases) { mode in
-                        Label(mode.label, systemImage: mode.symbol).tag(mode)
+                        Label(settings.t(mode.labelKey), systemImage: mode.symbol).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
             }
 
-            Section("Window") {
-                Toggle("Show outline sidebar", isOn: $settings.showsSidebar)
-                Toggle("Show status bar", isOn: $settings.showsStatusBar)
-                Toggle("Reopen last document at launch", isOn: $settings.reopenLastDocument)
+            Section(settings.t("sec_window")) {
+                Toggle(settings.t("show_sidebar"), isOn: $settings.showsSidebar)
+                Toggle(settings.t("show_statusbar"), isOn: $settings.showsStatusBar)
+                Toggle(settings.t("reopen_last"), isOn: $settings.reopenLastDocument)
             }
 
-            Section("Files") {
-                Toggle("Reload automatically when the file changes", isOn: $settings.liveReload)
+            Section(settings.t("sec_files")) {
+                Toggle(settings.t("live_reload"), isOn: $settings.liveReload)
             }
 
             Section {
                 HStack {
                     Spacer()
-                    Button("Reset All Settings", role: .destructive) { settings.resetAll() }
+                    Button(settings.t("reset_all"), role: .destructive) { settings.resetAll() }
                 }
             }
         }
@@ -54,12 +68,12 @@ struct SettingsView: View {
         @Bindable var settings = settings
 
         return Form {
-            Section("Typography") {
-                Picker("Font", selection: $settings.fontFamily) {
-                    ForEach(BodyFont.allCases) { Text($0.label).tag($0) }
+            Section(settings.t("sec_typography")) {
+                Picker(settings.t("font"), selection: $settings.fontFamily) {
+                    ForEach(BodyFont.allCases) { Text(settings.t($0.labelKey)).tag($0) }
                 }
 
-                LabeledContent("Text size") {
+                LabeledContent(settings.t("text_size")) {
                     HStack {
                         Slider(value: $settings.fontSize, in: 12...24, step: 0.5)
                             .frame(width: 170)
@@ -69,7 +83,7 @@ struct SettingsView: View {
                     }
                 }
 
-                LabeledContent("Line height") {
+                LabeledContent(settings.t("line_height")) {
                     HStack {
                         Slider(value: $settings.lineHeight, in: 1.3...2.4, step: 0.05)
                             .frame(width: 170)
@@ -79,13 +93,13 @@ struct SettingsView: View {
                     }
                 }
 
-                Picker("Line length", selection: $settings.contentWidth) {
-                    ForEach(ContentWidth.allCases) { Text($0.label).tag($0) }
+                Picker(settings.t("line_length"), selection: $settings.contentWidth) {
+                    ForEach(ContentWidth.allCases) { Text(settings.t($0.labelKey)).tag($0) }
                 }
             }
 
-            Section("Zoom") {
-                LabeledContent("Default zoom") {
+            Section(settings.t("sec_zoom")) {
+                LabeledContent(settings.t("default_zoom")) {
                     Stepper(value: $settings.zoom, in: 0.5...3.0, step: 0.1) {
                         Text("\(Int((settings.zoom * 100).rounded()))%").monospacedDigit()
                     }
@@ -94,11 +108,11 @@ struct SettingsView: View {
 
             Section {
                 HStack {
-                    Text("Changes apply to open documents immediately.")
+                    Text(settings.t("reading_note"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Reset Reading") { settings.resetReading() }
+                    Button(settings.t("reset_reading")) { settings.resetReading() }
                 }
             }
         }
@@ -109,15 +123,15 @@ struct SettingsView: View {
 
     private var about: some View {
         Form {
-            Section("Rendering") {
+            Section(settings.t("sec_rendering")) {
                 LabeledContent("Markdown") { Text("cmark-gfm via swift-markdown") }
-                LabeledContent("Diagrams") { Text("Mermaid 12") }
-                LabeledContent("Code") { Text("highlight.js 11") }
-                LabeledContent("Math") { Text("KaTeX 0.19") }
+                LabeledContent(settings.t("diagrams")) { Text("Mermaid 12") }
+                LabeledContent(settings.t("code")) { Text("highlight.js 11") }
+                LabeledContent(settings.t("math")) { Text("KaTeX 0.19") }
             }
             Section {
-                LabeledContent("Version") { Text(version) }
-                Text("Everything renders locally. The reader makes no network requests.")
+                LabeledContent(settings.t("version")) { Text(version) }
+                Text(settings.t("local_note"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

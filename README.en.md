@@ -125,6 +125,10 @@ Resources/
   development identity, and the other markdown Quick Look extensions
   (Obsidian, WPS) may need `pluginkit -e ignore -i <id>` to stop them winning.
 
+## Languages
+
+16 interface languages plus Match System, switchable live in Settings (⌘,) → General → Language. Translations live in `Resources/i18n/strings.json`; run `python3 scripts/check-i18n.py` after editing. System menus keep the system language; document content is never translated.
+
 ## Known limits
 
 - No editing, by design.

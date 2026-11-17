@@ -27,42 +27,42 @@ struct MDReadApp: App {
         .windowToolbarStyle(.unifiedCompact)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Open…") {
+                Button(settings.t("menu_open")) {
                     NotificationCenter.default.post(name: .mdreadRequestOpen, object: nil)
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
 
             CommandGroup(after: .saveItem) {
-                Button("Export as PDF…") {
+                Button(settings.t("menu_export")) {
                     NotificationCenter.default.post(name: .mdreadRequestExport, object: nil)
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
 
-                Button("Reload Document") {
+                Button(settings.t("menu_reload")) {
                     NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
-                Button("Find in Document…") {
+                Button(settings.t("menu_find")) {
                     NotificationCenter.default.post(name: .mdreadRequestFind, object: nil)
                 }
                 .keyboardShortcut("f", modifiers: .command)
             }
 
-            CommandMenu("View") {
-                Button("Zoom In") { settings.zoomIn() }
+            CommandMenu(settings.t("menu_view")) {
+                Button(settings.t("zoom_in")) { settings.zoomIn() }
                     .keyboardShortcut("+", modifiers: .command)
-                Button("Zoom Out") { settings.zoomOut() }
+                Button(settings.t("zoom_out")) { settings.zoomOut() }
                     .keyboardShortcut("-", modifiers: .command)
-                Button("Actual Size") { settings.resetZoom() }
+                Button(settings.t("actual_size")) { settings.resetZoom() }
                     .keyboardShortcut("0", modifiers: .command)
                 Divider()
-                Button("Toggle Outline") { settings.showsSidebar.toggle() }
+                Button(settings.t("help_outline")) { settings.showsSidebar.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .option])
                 Divider()
                 ForEach(ThemeMode.allCases) { mode in
-                    Button(mode.label) { settings.theme = mode }
+                    Button(settings.t(mode.labelKey)) { settings.theme = mode }
                 }
             }
         }

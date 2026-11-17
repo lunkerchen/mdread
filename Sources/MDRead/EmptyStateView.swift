@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 /// Shown before a document is open. Doubles as the drop target.
 struct EmptyStateView: View {
 
+    @Environment(AppSettings.self) private var settings
+
     let onPick: (URL) -> Void
 
     @State private var isHovering = false
@@ -18,9 +20,9 @@ struct EmptyStateView: View {
                 .foregroundStyle(.tertiary)
 
             VStack(spacing: 7) {
-                Text("Drop a Markdown file")
+                Text(settings.t("drop_title"))
                     .font(.system(size: 19, weight: .semibold))
-                Text("or press ⌘O — headings, tables, diagrams and math render as you read.")
+                Text(settings.t("drop_hint"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -30,7 +32,7 @@ struct EmptyStateView: View {
             Button {
                 pick()
             } label: {
-                Text("Choose File…")
+                Text(settings.t("choose_file"))
                     .padding(.horizontal, 6)
             }
             .controlSize(.large)
@@ -38,7 +40,7 @@ struct EmptyStateView: View {
 
             if !recent.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Recent")
+                    Text(settings.t("recent"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .padding(.bottom, 2)
@@ -78,7 +80,7 @@ struct EmptyStateView: View {
         panel.allowedContentTypes = [.plainText, .text]
         panel.allowsOtherFileTypes = true
         panel.canChooseDirectories = false
-        panel.message = "Choose a Markdown file"
+        panel.message = settings.t("choose_md")
         if panel.runModal() == .OK, let url = panel.url {
             onPick(url)
         }
