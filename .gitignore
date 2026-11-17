@@ -1,0 +1,4 @@
+build/
+MDRead.xcodeproj/
+.DS_Store
+*.xcuserstate

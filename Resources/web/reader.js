@@ -1,0 +1,389 @@
+// MDRead — reading surface behaviour.
+// Runs inside the app's WKWebView. Talks to Swift through three message
+// handlers: copyCode, linkClick, scrollSpy. Everything degrades silently if a
+// handler is absent (the same page is reused for PDF export and print).
+
+(function () {
+  'use strict';
+
+  var bridge = (window.webkit && window.webkit.messageHandlers) || {};
+  var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+  function post(name, payload) {
+    var handler = bridge[name];
+    if (handler) handler.postMessage(payload);
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  var ICON_EXPAND =
+    '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+    '<polyline points="9,1 13,1 13,5"/><polyline points="5,13 1,13 1,9"/>' +
+    '<line x1="13" y1="1" x2="8" y2="6"/><line x1="1" y1="13" x2="6" y2="8"/></svg>';
+
+  var ICON_COPY =
+    '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="4.5" y="4.5" width="8" height="8" rx="1.6"/>' +
+    '<path d="M9.5 4.5V3A1.5 1.5 0 0 0 8 1.5H3A1.5 1.5 0 0 0 1.5 3v5A1.5 1.5 0 0 0 3 9.5h1.5"/></svg>';
+
+  /* ------------------------------------------------------------------ code */
+
+  function wireCodeBlocks() {
+    document.querySelectorAll('.markdown-body pre > code').forEach(function (code) {
+      var pre = code.parentElement;
+      var block = el('div', 'code-block');
+      pre.parentNode.insertBefore(block, pre);
+      block.appendChild(pre);
+
+      var btn = el('button', 'code-copy-btn');
+      btn.title = 'Copy';
+      btn.setAttribute('aria-label', 'Copy code');
+      btn.innerHTML = ICON_COPY;
+
+      var timer = null;
+      btn.addEventListener('click', function (event) {
+        event.stopPropagation();
+        post('copyCode', code.textContent.replace(/\n$/, ''));
+        btn.textContent = 'Copied';
+        btn.classList.add('copied');
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          btn.innerHTML = ICON_COPY;
+          btn.classList.remove('copied');
+        }, 1400);
+      });
+
+      block.appendChild(btn);
+    });
+  }
+
+  /* --------------------------------------------------------------- overlay */
+
+  var overlay = null;
+  var stage = null;
+  var toolbar = null;
+  var zoomLabel = null;
+  var view = { scale: 1, x: 0, y: 0, dragging: false, originX: 0, originY: 0, target: null };
+
+  function buildOverlay() {
+    overlay = el('div');
+    overlay.id = 'md-modal';
+
+    toolbar = el('div', 'md-toolbar');
+
+    var out = el('button', 'md-btn', '\u2212');
+    out.title = 'Zoom out';
+    zoomLabel = el('span', 'md-level', '100%');
+    var zin = el('button', 'md-btn', '+');
+    zin.title = 'Zoom in';
+    var fit = el('button', 'md-btn', 'Fit');
+    fit.title = 'Fit to view';
+    var spacer = el('div', 'spacer');
+    var close = el('button', 'md-btn', '\u2715');
+    close.title = 'Close (Esc)';
+
+    toolbar.append(out, zoomLabel, zin, fit, spacer, close);
+
+    stage = el('div', 'md-stage');
+    overlay.append(toolbar, stage);
+    document.body.appendChild(overlay);
+
+    out.addEventListener('click', function () { zoomBy(1 / 1.25); });
+    zin.addEventListener('click', function () { zoomBy(1.25); });
+    fit.addEventListener('click', resetView);
+    close.addEventListener('click', closeOverlay);
+
+    overlay.addEventListener('click', function (event) {
+      if (event.target === overlay) closeOverlay();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (!overlay.classList.contains('active')) return;
+      if (event.key === 'Escape') closeOverlay();
+      if (event.key === '+' || event.key === '=') zoomBy(1.25);
+      if (event.key === '-') zoomBy(1 / 1.25);
+      if (event.key === '0') resetView();
+    });
+
+    stage.addEventListener('wheel', function (event) {
+      if (!view.target) return;
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.12 : 1 / 1.12);
+    }, { passive: false });
+
+    stage.addEventListener('pointerdown', function (event) {
+      if (!view.target) return;
+      view.dragging = true;
+      view.originX = event.clientX - view.x;
+      view.originY = event.clientY - view.y;
+      stage.classList.add('panning');
+      stage.setPointerCapture(event.pointerId);
+    });
+
+    stage.addEventListener('pointermove', function (event) {
+      if (!view.dragging) return;
+      view.x = event.clientX - view.originX;
+      view.y = event.clientY - view.originY;
+      applyTransform();
+    });
+
+    stage.addEventListener('pointerup', function (event) {
+      view.dragging = false;
+      stage.classList.remove('panning');
+      try { stage.releasePointerCapture(event.pointerId); } catch (_) {}
+    });
+  }
+
+  function applyTransform() {
+    if (!view.target) return;
+    view.target.style.transform =
+      'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+    zoomLabel.textContent = Math.round(view.scale * 100) + '%';
+  }
+
+  function zoomBy(factor) {
+    if (!view.target) return;
+    view.scale = Math.min(6, Math.max(0.2, view.scale * factor));
+    applyTransform();
+  }
+
+  function resetView() {
+    view.scale = 1;
+    view.x = 0;
+    view.y = 0;
+    applyTransform();
+  }
+
+  function openOverlay(content) {
+    if (!overlay) buildOverlay();
+    stage.replaceChildren(content);
+    view.target = content;
+    view.scale = 1;
+    view.x = 0;
+    view.y = 0;
+    applyTransform();
+    overlay.classList.add('active');
+  }
+
+  function closeOverlay() {
+    if (!overlay) return;
+    overlay.classList.remove('active');
+    view.target = null;
+    setTimeout(function () { if (!view.target) stage.replaceChildren(); }, 200);
+  }
+
+  /* ---------------------------------------------------------------- tables */
+
+  function wireTables() {
+    document.querySelectorAll('.table-wrapper').forEach(function (wrapper) {
+      var table = wrapper.querySelector('table');
+      if (!table) return;
+
+      var btn = el('button', 'table-expand-btn');
+      btn.title = 'Open full screen';
+      btn.setAttribute('aria-label', 'Open table full screen');
+      btn.innerHTML = ICON_EXPAND;
+      btn.addEventListener('click', function (event) {
+        event.stopPropagation();
+        openOverlay(table.cloneNode(true));
+      });
+      wrapper.appendChild(btn);
+    });
+  }
+
+  /* --------------------------------------------------------------- mermaid */
+
+  function wireMermaidDiagrams() {
+    document.querySelectorAll('.markdown-body pre.mermaid').forEach(function (block) {
+      var btn = el('button', 'mermaid-expand-btn');
+      btn.title = 'Open full screen';
+      btn.setAttribute('aria-label', 'Open diagram full screen');
+      btn.innerHTML = ICON_EXPAND;
+      btn.addEventListener('click', function (event) {
+        event.stopPropagation();
+        var svg = block.querySelector('svg');
+        if (svg) openOverlay(svg.cloneNode(true));
+      });
+      block.appendChild(btn);
+    });
+  }
+
+  function renderMermaid() {
+    if (!window.mermaid) return;
+    try {
+      window.mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: dark ? 'dark' : 'default',
+        fontFamily: getComputedStyle(document.body).fontFamily,
+        flowchart: { htmlLabels: true, curve: 'basis' }
+      });
+      var nodes = Array.prototype.slice.call(
+        document.querySelectorAll('.markdown-body pre.mermaid')
+      );
+      if (!nodes.length) return;
+      window.mermaid.run({ nodes: nodes, suppressErrors: true }).then(
+        function () { wireMermaidDiagrams(); },
+        function () { wireMermaidDiagrams(); }
+      );
+    } catch (error) {
+      // A malformed diagram must not take the rest of the document with it.
+      console.warn('mermaid failed:', error);
+    }
+  }
+
+  /* ----------------------------------------------------------------- katex */
+
+  function renderMath() {
+    if (!window.renderMathInElement) return;
+    try {
+      window.renderMathInElement(document.querySelector('.markdown-body'), {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false }
+        ],
+        throwOnError: false,
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      });
+    } catch (error) {
+      console.warn('katex failed:', error);
+    }
+  }
+
+  /* ------------------------------------------------------------------ links */
+
+  function wireLinks() {
+    document.addEventListener('click', function (event) {
+      var anchor = event.target.closest && event.target.closest('a');
+      if (!anchor) return;
+      var href = anchor.getAttribute('href') || '';
+
+      if (href.charAt(0) === '#') {
+        event.preventDefault();
+        var target = document.getElementById(href.slice(1));
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          post('linkClick', { kind: 'anchor', value: href.slice(1) });
+        }
+        return;
+      }
+
+      if (href) {
+        event.preventDefault();
+        post('linkClick', { kind: 'external', value: anchor.href });
+      }
+    });
+  }
+
+  /* --------------------------------------------------------------- scrollspy */
+
+  var headings = [];
+  var activeId = '';
+  var lockedId = '';
+  var unlockTimer = null;
+
+  function collectHeadings() {
+    headings = Array.prototype.slice
+      .call(document.querySelectorAll('.markdown-body h1[id], .markdown-body h2[id], ' +
+        '.markdown-body h3[id], .markdown-body h4[id]'))
+      .map(function (node) {
+        return { id: node.id, top: 0, node: node };
+      });
+    measureHeadings();
+  }
+
+  function measureHeadings() {
+    headings.forEach(function (heading) {
+      heading.top = heading.node.getBoundingClientRect().top + window.scrollY;
+    });
+  }
+
+  function currentHeadingId() {
+    if (!headings.length) return '';
+    var line = window.scrollY + 96;
+    var current = headings[0].id;
+    for (var i = 0; i < headings.length; i++) {
+      if (headings[i].top <= line) current = headings[i].id;
+      else break;
+    }
+    return current;
+  }
+
+  function reportActive() {
+    var id = lockedId || currentHeadingId();
+    if (id && id !== activeId) {
+      activeId = id;
+      post('scrollSpy', id);
+    }
+  }
+
+  var ticking = false;
+  window.addEventListener('scroll', function () {
+    if (ticking) return;
+    ticking = true;
+    window.requestAnimationFrame(function () {
+      ticking = false;
+      reportActive();
+    });
+  }, { passive: true });
+
+  window.addEventListener('resize', function () {
+    measureHeadings();
+    reportActive();
+  });
+
+  window.addEventListener('pointerdown', function () {
+    if (lockedId) {
+      lockedId = '';
+      clearTimeout(unlockTimer);
+      reportActive();
+    }
+  }, { passive: true });
+
+  // Called from Swift when the sidebar requests a jump.
+  window.mdreadScrollTo = function (id) {
+    var node = document.getElementById(id);
+    if (!node) return false;
+    lockedId = id;
+    clearTimeout(unlockTimer);
+    unlockTimer = setTimeout(function () {
+      lockedId = '';
+      reportActive();
+    }, 900);
+    node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    post('scrollSpy', id);
+    return true;
+  };
+
+  window.mdreadReady = function () {
+    collectHeadings();
+    reportActive();
+    post('ready', { headings: headings.length });
+  };
+
+  /* ------------------------------------------------------------------- boot */
+
+  function boot() {
+    renderMath();
+    wireCodeBlocks();
+    wireTables();
+    renderMermaid();
+    wireLinks();
+    window.mdreadReady();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
