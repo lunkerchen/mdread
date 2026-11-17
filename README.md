@@ -1,10 +1,30 @@
 # MDRead
 
-繁體中文 | [English](README.en.md)
+[繁體中文](README.md) · [English](README.en.md) · [简体中文](docs/README.zh-Hans.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md) · [Español](docs/README.es.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Italiano](docs/README.it.md) · [Русский](docs/README.ru.md) · [Türkçe](docs/README.tr.md) · [Nederlands](docs/README.nl.md) · [Bahasa Indonesia](docs/README.id.md) · [Tiếng Việt](docs/README.vi.md) · [العربية](docs/README.ar.md)
 
 macOS 上的唯讀 Markdown 閱讀器。把檔案拖進視窗、從終端機開啟，或由 AI agent 交給它，標題、表格、Mermaid 圖表、程式碼高亮與 KaTeX 數學公式都會在本機渲染，全程不連網。
 
 原生 AppKit/SwiftUI 外殼，加上一個 `WKWebView`。渲染流程刻意保持單純：cmark-gfm 解析，一個小型 visitor 輸出 HTML，再由嚴格 CSP 的頁面繪製。
+
+## 螢幕截圖
+
+![MDRead light](assets/screens/reader-light.png)
+
+![MDRead dark](assets/screens/reader-dark.png)
+
+![KaTeX](assets/screens/math-light.png)
+
+![Settings](assets/screens/settings-general.png)
+
+![Settings](assets/screens/settings-reading.png)
+
+![Quick Look](assets/screens/quicklook-math.png)
+
+![繁體中文](assets/screens/lang-zh-Hant.png)
+
+![日本語](assets/screens/lang-ja.png)
+
+![العربية](assets/screens/lang-ar.png)
 
 ## 為什麼做這個
 

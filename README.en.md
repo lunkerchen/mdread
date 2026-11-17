@@ -1,6 +1,6 @@
 # MDRead
 
-[繁體中文](README.md) | English
+[繁體中文](README.md) · [English](README.en.md) · [简体中文](docs/README.zh-Hans.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md) · [Español](docs/README.es.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Português (Brasil)](docs/README.pt-BR.md) · [Italiano](docs/README.it.md) · [Русский](docs/README.ru.md) · [Türkçe](docs/README.tr.md) · [Nederlands](docs/README.nl.md) · [Bahasa Indonesia](docs/README.id.md) · [Tiếng Việt](docs/README.vi.md) · [العربية](docs/README.ar.md)
 
 A read-only Markdown surface for macOS. Drop a file, open it from the shell, or
 hand it over from an agent — headings, tables, Mermaid diagrams, highlighted
@@ -9,6 +9,26 @@ code and KaTeX math all render locally, with no network access.
 Built as a native AppKit/SwiftUI shell around one `WKWebView`. The rendering
 pipeline is deliberately boring: cmark-gfm parses, a small visitor emits HTML,
 and a strict-CSP page paints it.
+
+## Screenshots
+
+![MDRead light](assets/screens/reader-light.png)
+
+![MDRead dark](assets/screens/reader-dark.png)
+
+![KaTeX](assets/screens/math-light.png)
+
+![Settings](assets/screens/settings-general.png)
+
+![Settings](assets/screens/settings-reading.png)
+
+![Quick Look](assets/screens/quicklook-math.png)
+
+![繁體中文](assets/screens/lang-zh-Hant.png)
+
+![日本語](assets/screens/lang-ja.png)
+
+![العربية](assets/screens/lang-ar.png)
 
 ## Why
 

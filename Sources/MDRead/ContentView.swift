@@ -109,6 +109,11 @@ struct ContentView: View {
         }
         .onAppear {
             Log.write("ContentView appeared")
+            if let path = LaunchOptions.settingsSnapshotPath {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    SettingsSnapshot.write(settings: settings, to: path)
+                }
+            }
             if let pending = PendingFile.drain() {
                 model.open(pending)
             } else if settings.reopenLastDocument,

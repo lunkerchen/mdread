@@ -14,6 +14,8 @@ enum LaunchOptions {
     private(set) static var dumpHTMLPath: String?
     private(set) static var snapshotScroll: Double = 0
     private(set) static var snapshotWindow = false
+    private(set) static var settingsSnapshotPath: String?
+    private(set) static var settingsTab = 0
     private(set) static var exportPDFPath: String?
 
     static func parse(_ arguments: [String]) {
@@ -38,6 +40,14 @@ enum LaunchOptions {
                 if index + 1 < arguments.count {
                     snapshotPath = arguments[index + 1]
                     index += 2
+                    continue
+                }
+
+            case "--snapshot-settings":
+                if index + 2 < arguments.count, let tab = Int(arguments[index + 2]) {
+                    settingsSnapshotPath = arguments[index + 1]
+                    settingsTab = tab
+                    index += 3
                     continue
                 }
 

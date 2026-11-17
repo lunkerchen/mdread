@@ -3,12 +3,13 @@ import SwiftUI
 struct SettingsView: View {
 
     @Environment(AppSettings.self) private var settings
+    @State private var tab = LaunchOptions.settingsTab
 
     var body: some View {
-        TabView {
-            general.tabItem { Label(settings.t("tab_general"), systemImage: "gearshape") }
-            reading.tabItem { Label(settings.t("tab_reading"), systemImage: "textformat.size") }
-            about.tabItem { Label(settings.t("tab_about"), systemImage: "info.circle") }
+        TabView(selection: $tab) {
+            general.tabItem { Label(settings.t("tab_general"), systemImage: "gearshape") }.tag(0)
+            reading.tabItem { Label(settings.t("tab_reading"), systemImage: "textformat.size") }.tag(1)
+            about.tabItem { Label(settings.t("tab_about"), systemImage: "info.circle") }.tag(2)
         }
         .frame(width: 500, height: 520)
         .environment(\.layoutDirection, settings.language.isRTL ? .rightToLeft : .leftToRight)
