@@ -34,6 +34,7 @@ if [ -d /Applications/MDRead.app ]; then
 fi
 echo "copying $APP -> /Applications/MDRead.app"
 cp -R "$APP" /Applications/
+rm -rf "$APP"  # a second copy in ./build competes for the bundle id
 APP="/Applications/MDRead.app"
 BIN="$APP/Contents/MacOS/MDRead"
 
@@ -43,11 +44,13 @@ if [ ! -x "$BIN" ]; then
 fi
 
 echo "== single installed bundle =="
-count=$(mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" 2>/dev/null | wc -l | tr -d ' ')
+# Spotlight can lag behind deletions, so count only bundles that still exist.
+bundles() { mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" 2>/dev/null | while read -r p; do [ -d "$p" ] && echo "$p"; done; }
+count=$(bundles | wc -l | tr -d ' ')
 echo "bundles with com.lunker.mdread: $count"
 if [ "$count" -gt 1 ]; then
   echo "FAIL: more than one bundle shares the identifier; Quick Look will be unreliable"
-  mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" | sed 's/^/  /'
+  bundles | sed 's/^/  /'
   exit 1
 fi
 
