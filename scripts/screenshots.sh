@@ -29,11 +29,12 @@ rm -rf "$DEMO"; mkdir -p "$DEMO"; cp -R "$ROOT"/samples/. "$DEMO"/
 shot() { # name theme lang file [extra args]
   local name=$1 theme=$2 lang=$3 file=$4; shift 4
   defaults write $D mdread.theme -string "$theme"; defaults write $D mdread.language -string "$lang"
-  for try in 1 2 3 4; do
+  for try in 1 2 3 4 5 6 7 8; do
     pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null; sleep 2
     rm -f "$OUT/$name.png"
     timeout 30 "$BIN" --open "$DEMO/$file" --snapshot "$OUT/$name.png" --snapshot-window --snapshot-delay 5 "$@" >/dev/null 2>&1
-    [ "$(stat -f%z "$OUT/$name.png" 2>/dev/null || echo 0)" -gt 60000 ] && { echo "ok $name"; return; }
+    # A blank web pane still weighs ~110-125 KB at 2x; a rendered page is ~240 KB.
+    [ "$(stat -f%z "$OUT/$name.png" 2>/dev/null || echo 0)" -gt 170000 ] && { echo "ok $name"; return; }
   done
   echo "FAILED $name"
 }
