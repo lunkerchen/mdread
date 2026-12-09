@@ -33,7 +33,8 @@ restore_prefs() {
   pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null
   rm -rf "$DEMO"
   if [ "$HAD_PREFS" = 1 ]; then
-    # import replaces the whole domain; keep the backup unless it succeeded
+    # import merges, so clear the shot settings first; keep the backup unless it succeeded
+    defaults delete $D 2>/dev/null
     if defaults import $D "$PREFS_BAK"; then rm -f "$PREFS_BAK"
     else echo "WARNING: could not restore settings; backup kept at $PREFS_BAK" >&2; fi
   else
