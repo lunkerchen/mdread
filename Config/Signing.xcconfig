@@ -1,0 +1,8 @@
+// Tracked defaults: ad-hoc signing, no team. Builds anywhere without an Apple account.
+// The Quick Look extension is only adopted by macOS when signed with a real
+// development identity: copy Local.xcconfig.example to Local.xcconfig and fill it in.
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+// Last line, so Local.xcconfig overrides the defaults above. Optional file.
+#include? "Local.xcconfig"

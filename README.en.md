@@ -73,6 +73,10 @@ open ./build/Build/Products/Debug/MDRead.app
 
 Requires macOS 14+ and Xcode 16+.
 
+### Signing
+
+The default is ad-hoc signing (`Config/Signing.xcconfig`): no Apple account needed, and the main app builds and runs. macOS only adopts the Quick Look extension when it is signed with a real Apple development identity (a free personal team works; ad-hoc and unsigned builds are ignored). To enable Space-to-preview, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (gitignored), set your own `DEVELOPMENT_TEAM`, and rebuild.
+
 ## Run
 
 ```bash
@@ -103,22 +107,46 @@ MDRead --open file.md --dump-html /tmp/render.html
 ## Layout
 
 ```
-Sources/MDRead/
+Sources/MDRead/            Main app
   MDReadApp.swift          App entry, menu commands, URL/file intake
   ContentView.swift        Window layout, drop target, find, export
+  EmptyStateView.swift     Shown before a document is open; also the drop target
   ReaderToolbar.swift      In-window chrome (not an NSToolbar)
   SidebarView.swift        Outline with scroll-sync
-  MarkdownRenderer.swift   Markup visitor → HTML body
-  HTMLTemplate.swift       Document shell, CSP nonce, asset tags
-  AssetSchemeHandler.swift mdread-res:// page / vendor / local-image routes
   MarkdownWebView.swift    WKWebView wrapper + JS bridge
   DocumentModel.swift      Load, render, watch, reload
   PDFExporter.swift        Off-screen render → single-page PDF
   AppSettings.swift        Theme, zoom, sidebar persistence
+  SettingsView.swift       Settings window
+  SettingsSnapshot.swift   Headless capture of the Settings tabs (docs screenshots)
+  L10n.swift               Interface language + translation loading
+  LaunchOptions.swift      Command-line option parsing
+  PendingFile.swift        Launch-time file hand-off slot
+  Info.plist
+Sources/MDReadQL/          Quick Look preview extension
+  PreviewProvider.swift    Preview entry point
+  InlineStyler.swift       Writes the theme into each tag's style attribute
+  MDReadQL.entitlements
+  Info.plist
+Sources/Shared/            Shared by app and extension
+  MarkdownRenderer.swift   Markup visitor → HTML body
+  MathRenderer.swift       Pre-renders KaTeX to MathML via JavaScriptCore
+  HTMLTemplate.swift       Document shell, CSP nonce, asset tags
+  AssetSchemeHandler.swift mdread-res:// page / vendor / local-image routes
+  WebAssets.swift          Locates the bundled web assets
+  Log.swift                stderr logger
 Resources/
+  i18n/strings.json        Interface translations (16 languages)
   web/reader.css           Reading surface, light + dark token sets
   web/reader.js            Copy, overlays, scrollspy, Mermaid, KaTeX
-  vendor/                  mermaid, highlight.js, katex (+ fonts)
+  vendor/                  mermaid, highlight.js, katex (+ fonts), THIRD_PARTY_NOTICES.md
+Config/                    Signing settings (Signing.xcconfig, Local.xcconfig.example)
+samples/                   Test Markdown
+scripts/smoke.sh           End-to-end smoke test
+scripts/screenshots.sh     Regenerates assets/screens
+scripts/check-i18n.py      Verifies translations are complete
+scripts/gen-readmes.py     Generates the per-language READMEs in docs/
+scripts/gen-icon.py        Generates the app icon into Assets.xcassets
 ```
 
 ## Differences from MacMD Viewer
@@ -141,9 +169,10 @@ Resources/
   self-contained: no stylesheet links, no scripts. `InlineStyler` writes the
   theme into each tag's `style` attribute for this reason. Debugging the web
   view path (CSS probes, longer waits) changes nothing.
-- Quick Look builds must set `ENABLE_DEBUG_DYLIB: NO`, be signed with a real
-  development identity, and the other markdown Quick Look extensions
-  (Obsidian, WPS) may need `pluginkit -e ignore -i <id>` to stop them winning.
+- Quick Look builds must set `ENABLE_DEBUG_DYLIB: NO` (already set in `project.yml`)
+  and be signed with a real development identity (see Signing). Other markdown
+  Quick Look extensions (Obsidian, WPS) may need `pluginkit -e ignore -i <id>`
+  to stop them winning.
 
 ## Languages
 
@@ -153,8 +182,11 @@ Resources/
 
 - No editing, by design.
 - Quick Look preview has no Mermaid or code syntax colouring (needs JS). Math is pre-rendered to MathML via JavaScriptCore.
-- The Quick Look extension is built and embedded (`MDReadQL.appex`, registered
-  with `pluginkit`), but macOS only adopts it from a Developer ID–signed build.
-  Under ad-hoc signing the system falls back to its own plain-text thumbnailer.
-  Signing with a real certificate is the remaining step for Space-to-preview.
+- The Quick Look extension (`MDReadQL.appex`) is only adopted by macOS when the
+  build is signed with a real development identity; under ad-hoc signing the
+  system falls back to its own plain-text preview. See Signing above.
 - Footnotes are parsed but rendered inline without back-references.
+
+## License
+
+MDRead is released under the [MIT License](LICENSE). The bundled Mermaid, KaTeX and highlight.js keep their own licenses; versions and full texts are in [`Resources/vendor/THIRD_PARTY_NOTICES.md`](Resources/vendor/THIRD_PARTY_NOTICES.md).

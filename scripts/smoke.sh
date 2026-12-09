@@ -14,18 +14,27 @@ echo "== generate project =="
 xcodegen generate >/dev/null
 
 echo "== build =="
-xcodebuild -project MDRead.xcodeproj -scheme MDRead -configuration Debug \
-  -derivedDataPath ./build build 2>&1 | grep -E "error:|BUILD" || true
+if ! xcodebuild -project MDRead.xcodeproj -scheme MDRead -configuration Debug \
+  -derivedDataPath ./build build >"$OUT/build.log" 2>&1; then
+  grep -E "error:|BUILD" "$OUT/build.log" || tail -20 "$OUT/build.log"
+  echo "FAIL: build failed (full log: $OUT/build.log)"
+  exit 1
+fi
+grep -E "BUILD" "$OUT/build.log" || true
 
 APP="./build/Build/Products/Debug/MDRead.app"
 
 # Only one bundle with this identifier may exist, or LaunchServices gets
 # confused and the Quick Look extension stops being selected. Test against the
 # installed copy and keep the build tree clean.
+echo "== install =="
 if [ -d /Applications/MDRead.app ]; then
+  echo "removing existing /Applications/MDRead.app"
   rm -rf /Applications/MDRead.app
 fi
+echo "copying $APP -> /Applications/MDRead.app"
 cp -R "$APP" /Applications/
+rm -rf "$APP"  # a second copy in ./build competes for the bundle id
 APP="/Applications/MDRead.app"
 BIN="$APP/Contents/MacOS/MDRead"
 
@@ -35,11 +44,13 @@ if [ ! -x "$BIN" ]; then
 fi
 
 echo "== single installed bundle =="
-count=$(mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" 2>/dev/null | wc -l | tr -d ' ')
+# Spotlight can lag behind deletions, so count only bundles that still exist.
+bundles() { mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" 2>/dev/null | while read -r p; do if [ -d "$p" ]; then echo "$p"; fi; done; }
+count=$(bundles | wc -l | tr -d ' ')
 echo "bundles with com.lunker.mdread: $count"
 if [ "$count" -gt 1 ]; then
   echo "FAIL: more than one bundle shares the identifier; Quick Look will be unreliable"
-  mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" | sed 's/^/  /'
+  bundles | sed 's/^/  /'
   exit 1
 fi
 

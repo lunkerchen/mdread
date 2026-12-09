@@ -5,25 +5,57 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN=/Applications/MDRead.app/Contents/MacOS/MDRead
 OUT="$ROOT/assets/screens"; mkdir -p "$OUT"
-D=com.lunker.mdread
 
+command -v timeout >/dev/null || { echo "missing 'timeout': brew install coreutils" >&2; exit 1; }
+python3 -c 'import PIL' 2>/dev/null || { echo "missing Pillow: pip install pillow" >&2; exit 1; }
+
+# Theme and language are passed as launch arguments (NSArgumentDomain), which
+# override the saved settings for that run only. The script never writes the
+# user's com.lunker.mdread settings, so there is nothing to back up or restore.
+
+DEMO=""
+FAILURES=0
+cleanup() {
+  pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null
+  if [ -n "$DEMO" ]; then rm -rf "$DEMO"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+# Open samples from a fresh private dir so the status bar does not show the
+# owner's home directory, and no fixed path is ever deleted.
+DEMO="$(mktemp -d /tmp/mdread-demo.XXXXXX)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+cp -R "$ROOT"/samples/. "$DEMO"/ || { echo "FAIL: could not copy samples" >&2; exit 1; }
+TMPSHOT="$DEMO/shot.png"
+
+# Each shot goes to a temp file and replaces the committed PNG only on success.
 shot() { # name theme lang file [extra args]
   local name=$1 theme=$2 lang=$3 file=$4; shift 4
-  defaults write $D mdread.theme -string "$theme"; defaults write $D mdread.language -string "$lang"
-  for try in 1 2 3 4; do
+  for try in 1 2 3 4 5 6 7 8; do
     pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null; sleep 2
-    rm -f "$OUT/$name.png"
-    timeout 30 "$BIN" --open "$ROOT/samples/$file" --snapshot "$OUT/$name.png" --snapshot-window --snapshot-delay 5 "$@" >/dev/null 2>&1
-    [ "$(stat -f%z "$OUT/$name.png" 2>/dev/null || echo 0)" -gt 60000 ] && { echo "ok $name"; return; }
+    rm -f "$TMPSHOT"
+    timeout 30 "$BIN" --open "$DEMO/$file" --snapshot "$TMPSHOT" --snapshot-window --snapshot-delay 5 "$@" \
+      -mdread.theme "$theme" -mdread.language "$lang" >/dev/null 2>&1
+    # A blank web pane still weighs ~110-125 KB at 2x; a rendered page is ~240 KB.
+    if [ "$(stat -f%z "$TMPSHOT" 2>/dev/null || echo 0)" -gt 170000 ] && mv "$TMPSHOT" "$OUT/$name.png"; then
+      echo "ok $name"; return 0
+    fi
   done
-  echo "FAILED $name"
+  echo "FAILED $name (kept the existing PNG)"; FAILURES=$((FAILURES + 1))
 }
 settings() { # name theme lang tab
-  defaults write $D mdread.theme -string "$2"; defaults write $D mdread.language -string "$3"
   pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null; sleep 2
-  timeout 30 "$BIN" --open "$ROOT/samples/welcome.md" --snapshot-settings "$OUT/$1.png" "$4" >/dev/null 2>&1
+  rm -f "$TMPSHOT"
+  timeout 30 "$BIN" --open "$DEMO/welcome.md" --snapshot-settings "$TMPSHOT" "$4" \
+    -mdread.theme "$2" -mdread.language "$3" >/dev/null 2>&1
   # Drop the tab strip: cacheDisplay draws the selected tab as an empty pill.
-  [ -s "$OUT/$1.png" ] && python3 -c "from PIL import Image;import sys;i=Image.open(sys.argv[1]);i.crop((0,52,i.width,i.height)).save(sys.argv[1])" "$OUT/$1.png" && echo "ok $1" || echo "FAILED $1"
+  if [ -s "$TMPSHOT" ] &&
+     python3 -c "from PIL import Image;import sys;i=Image.open(sys.argv[1]);i.crop((0,52,i.width,i.height)).save(sys.argv[1])" "$TMPSHOT" &&
+     mv "$TMPSHOT" "$OUT/$1.png"; then
+    echo "ok $1"
+  else
+    echo "FAILED $1 (kept the existing PNG)"; FAILURES=$((FAILURES + 1))
+  fi
 }
 
 shot reader-light light en welcome.md
@@ -35,4 +67,5 @@ shot lang-ar dark ar welcome.md
 settings settings-general light en 0
 settings settings-reading light en 1
 settings settings-language-zh dark zh-Hant 0
-defaults delete $D 2>/dev/null; pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null
+
+[ "$FAILURES" -eq 0 ]

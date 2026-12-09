@@ -41,7 +41,6 @@ enum PDFExporter {
             readingMinutes: model.readingMinutes,
             wordCount: model.wordCount
         )
-        handler.documentDirectory = model.url?.deletingLastPathComponent()
 
         let frame = CGRect(x: 0, y: 0, width: 794, height: 1123) // A4 at 96dpi
         let webView = WKWebView(frame: frame, configuration: configuration)
@@ -103,6 +102,15 @@ enum PDFExporter {
             try await withCheckedThrowingContinuation { continuation in
                 self.continuation = continuation
             }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            let url = navigationAction.request.url
+            decisionHandler(url?.scheme == WebAssets.scheme && url?.host == "page" ? .allow : .cancel)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

@@ -45,6 +45,10 @@ brew install xcodegen
 
 Memerlukan macOS 14+ dan Xcode 16+.
 
+## Lisensi
+
+Dirilis di bawah lisensi MIT. Mermaid, KaTeX, dan highlight.js yang disertakan tetap memakai lisensinya masing-masing. [LICENSE](../LICENSE) · [THIRD_PARTY_NOTICES](../Resources/vendor/THIRD_PARTY_NOTICES.md)
+
 ## Dokumentasi lengkap
 
 [繁體中文](../README.md) · [English](../README.en.md)

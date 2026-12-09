@@ -11,15 +11,14 @@ packages:
     url: https://github.com/apple/swift-markdown
     from: 0.5.0
 
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    CODE_SIGN_IDENTITY: "Apple Development"
-    CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: BZA766DGZ8
-    CODE_SIGNING_REQUIRED: YES
-    CODE_SIGNING_ALLOWED: YES
     ENABLE_HARDENED_RUNTIME: NO
     # Debug builds otherwise split the binary into a stub + <name>.debug.dylib,
     # which an out-of-process extension host cannot load.
@@ -45,7 +44,7 @@ targets:
         PRODUCT_NAME: MDRead
         PRODUCT_BUNDLE_IDENTIFIER: com.lunker.mdread
         INFOPLIST_FILE: Sources/MDRead/Info.plist
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         COMBINE_HIDPI_IMAGES: YES
         SWIFT_STRICT_CONCURRENCY: minimal
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"

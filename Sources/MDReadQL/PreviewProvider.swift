@@ -19,7 +19,7 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(assets, forURLScheme: WebAssets.scheme)
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
 
         let view = WKWebView(
@@ -34,6 +34,7 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
     private static func trace(_ message: String) {
         // The unified log redacts extension strings; a file in the container is
         // the only reliable channel while bringing the provider up.
+        #if DEBUG
         let path = NSHomeDirectory() + "/ql-trace.log"
         let line = "\(Date()) \(message)\n"
         if let handle = FileHandle(forWritingAtPath: path) {
@@ -43,6 +44,7 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
         } else {
             try? line.write(toFile: path, atomically: true, encoding: .utf8)
         }
+        #endif
     }
 
     /// Legacy (view-based) entry point — this is what Finder's preview panel

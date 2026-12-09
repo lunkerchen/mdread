@@ -45,6 +45,10 @@ brew install xcodegen
 
 需要 macOS 14 及以上、Xcode 16 及以上。
 
+## 许可证
+
+以 MIT 许可证发布；内置的 Mermaid、KaTeX 与 highlight.js 保留各自的许可证。 [LICENSE](../LICENSE) · [THIRD_PARTY_NOTICES](../Resources/vendor/THIRD_PARTY_NOTICES.md)
+
 ## 完整文档
 
 [繁體中文](../README.md) · [English](../README.en.md)

@@ -66,6 +66,10 @@ open ./build/Build/Products/Debug/MDRead.app
 
 需求：macOS 14 以上、Xcode 16 以上。
 
+### 簽署
+
+預設是 ad-hoc 簽署（`Config/Signing.xcconfig`），不需要 Apple 帳號，主 app 可以直接建置與使用。Quick Look 擴充只有在用真正的開發憑證簽署時才會被 macOS 採用，要啟用空白鍵預覽，請複製 `Config/Local.xcconfig.example` 為 `Config/Local.xcconfig`（已加入 .gitignore），填入自己的 `DEVELOPMENT_TEAM` 後重新建置。
+
 ## 使用
 
 ```bash
@@ -99,7 +103,7 @@ MDRead --open file.md --dump-html /tmp/render.html
 
 1. 把 `MDRead.app` 放進 `/Applications`。
 2. 在 Finder 對任一 `.md` 檔按右鍵 → 取得資訊 → 打開方式選 MDRead → 全部更改。
-3. 空白鍵預覽由 `MDReadQL.appex` 提供，需要用開發憑證簽署（ad-hoc 簽名不會被系統採用）。
+3. 空白鍵預覽由 `MDReadQL.appex` 提供，必須用開發憑證簽署（ad-hoc 簽名不會被系統採用），設定方式見上方「簽署」。
 4. 若 Obsidian、WPS 等也註冊了 Markdown 的預覽擴充，可能會搶走預覽，用下列指令停用：
 
 ```bash
@@ -116,27 +120,43 @@ pluginkit -e ignore -i com.kingsoft.wpsoffice.mac.WPSQuickLook
 Sources/MDRead/            主 app
   MDReadApp.swift          入口、選單指令、URL／檔案收件
   ContentView.swift        視窗版面、拖放、尋找、匯出
+  EmptyStateView.swift     尚未開啟文件時的畫面，兼作拖放目標
   ReaderToolbar.swift      視窗內工具列（非 NSToolbar）
   SidebarView.swift        大綱與捲動同步
   MarkdownWebView.swift    WKWebView 包裝與 JS 橋接
   DocumentModel.swift      載入、渲染、監看、重載
   PDFExporter.swift        離屏渲染 → 單頁 PDF
   AppSettings.swift        主題、縮放、側邊欄的持久化
+  SettingsView.swift       設定視窗
+  SettingsSnapshot.swift   無頭擷取設定頁（文件截圖用）
+  L10n.swift               介面語言與翻譯載入
+  LaunchOptions.swift      命令列參數解析
+  PendingFile.swift        啟動時的檔案暫存
+  Info.plist
 Sources/MDReadQL/          Quick Look 預覽擴充
   PreviewProvider.swift    預覽入口
   InlineStyler.swift       把主題寫進每個標籤的 style 屬性
+  MDReadQL.entitlements
+  Info.plist
 Sources/Shared/            app 與擴充共用
   MarkdownRenderer.swift   Markup visitor → HTML
   MathRenderer.swift       以 JavaScriptCore 預先渲染 KaTeX 為 MathML
   HTMLTemplate.swift       文件外殼、CSP nonce、資源標籤
   AssetSchemeHandler.swift mdread-res:// 路由（頁面、vendor、本機圖片）
+  WebAssets.swift          定位打包進去的網頁資源
+  Log.swift                stderr 記錄
 Resources/
+  i18n/strings.json        16 種語言的介面翻譯
   web/reader.css           閱讀樣式，淺深色兩組色票
   web/reader.js            複製、浮層、scrollspy、Mermaid、KaTeX
-  vendor/                  mermaid、highlight.js、katex（含字型）
+  vendor/                  mermaid、highlight.js、katex（含字型）與 THIRD_PARTY_NOTICES.md
+Config/                    簽署設定（Signing.xcconfig、Local.xcconfig.example）
 samples/                   測試用 Markdown
 scripts/smoke.sh           端對端冒煙測試
+scripts/screenshots.sh     重新產生 assets/screens 的截圖
 scripts/check-i18n.py      驗證 16 種語言的翻譯是否完整
+scripts/gen-readmes.py     產生 docs/ 下各語言的 README
+scripts/gen-icon.py        產生 app 圖示到 Assets.xcassets
 ```
 
 ## 與 MacMD Viewer 的差異
@@ -150,7 +170,7 @@ scripts/check-i18n.py      驗證 16 種語言的翻譯是否完整
 - **同一個 bundle identifier 在磁碟上只能有一份。** build 目錄與 `/Applications` 各放一份時，LaunchServices 會視為互相競爭的註冊，Quick Look 擴充會隨機地不被選用。`scripts/smoke.sh` 會檢查只有一份。
 - Quick Look 的預覽環境**不執行 JavaScript**。任何依賴腳本的東西（KaTeX、Mermaid、highlight.js）都得在交出頁面前處理好，見 `Sources/Shared/MathRenderer.swift`。
 - **`QLIsDataBasedPreview = true` 時，Finder 只渲染 `providePreview` 回傳的 HTML，不會使用擴充自己的 WebView。** 這份回傳內容必須自給自足：不能有樣式表連結，也不能有腳本。`InlineStyler` 因此把主題寫進每個標籤的 `style` 屬性。去調 WebView 那條路（CSS 探針、拉長等待）完全不會有效果。
-- Quick Look 的建置必須設 `ENABLE_DEBUG_DYLIB: NO`，用真正的開發身分簽署。
+- Quick Look 的建置必須設 `ENABLE_DEBUG_DYLIB: NO`（已在 `project.yml` 設定），並用開發憑證簽署（見「簽署」）。
 
 ## 多語系
 
@@ -166,3 +186,7 @@ scripts/check-i18n.py      驗證 16 種語言的翻譯是否完整
 - Quick Look 預覽沒有 Mermaid 與程式碼上色。
 - 腳註會解析，但只內嵌顯示，沒有回連。
 - 重簽或重新註冊擴充後，`pluginkit` 狀態有時會亂掉，登出重登或重開機可讓它穩定。
+
+## 授權
+
+MDRead 以 [MIT 授權](LICENSE) 釋出。內附的 Mermaid、KaTeX、highlight.js 各自的版本與授權條款見 [`Resources/vendor/THIRD_PARTY_NOTICES.md`](Resources/vendor/THIRD_PARTY_NOTICES.md)。

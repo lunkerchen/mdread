@@ -22,6 +22,8 @@ f11 | 完全离线，不发出任何网络请求 | 完全オフライン。ネ�
 h_shots | 截图 | スクリーンショット | 스크린샷 | Capturas de pantalla | Captures d'écran | Screenshots | Capturas de tela | Schermate | Скриншоты | Ekran görüntüleri | Schermafbeeldingen | Tangkapan layar | Ảnh chụp màn hình | لقطات الشاشة
 h_build | 构建 | ビルド | 빌드 | Compilación | Compilation | Build | Compilação | Compilazione | Сборка | Derleme | Bouwen | Membangun | Xây dựng | البناء
 build_note | 需要 macOS 14 及以上、Xcode 16 及以上。 | macOS 14 以降と Xcode 16 以降が必要です。 | macOS 14 이상과 Xcode 16 이상이 필요합니다. | Requiere macOS 14 o posterior y Xcode 16 o posterior. | Nécessite macOS 14+ et Xcode 16+. | Erfordert macOS 14+ und Xcode 16+. | Requer macOS 14+ e Xcode 16+. | Richiede macOS 14+ e Xcode 16+. | Требуются macOS 14+ и Xcode 16+. | macOS 14+ ve Xcode 16+ gerekir. | Vereist macOS 14+ en Xcode 16+. | Memerlukan macOS 14+ dan Xcode 16+. | Yêu cầu macOS 14+ và Xcode 16+. | يتطلب macOS 14 أو أحدث وXcode 16 أو أحدث.
+h_license | 许可证 | ライセンス | 라이선스 | Licencia | Licence | Lizenz | Licença | Licenza | Лицензия | Lisans | Licentie | Lisensi | Giấy phép | الترخيص
+license_note | 以 MIT 许可证发布；内置的 Mermaid、KaTeX 与 highlight.js 保留各自的许可证。 | MIT ライセンスで公開しています。同梱の Mermaid、KaTeX、highlight.js はそれぞれ独自のライセンスに従います。 | MIT 라이선스로 배포됩니다. 포함된 Mermaid, KaTeX, highlight.js는 각자의 라이선스를 따릅니다. | Publicado bajo la licencia MIT. Mermaid, KaTeX y highlight.js, incluidos en el paquete, conservan sus propias licencias. | Publié sous licence MIT. Mermaid, KaTeX et highlight.js, inclus dans l'app, conservent leurs propres licences. | Veröffentlicht unter der MIT-Lizenz. Die mitgelieferten Bibliotheken Mermaid, KaTeX und highlight.js behalten ihre eigenen Lizenzen. | Publicado sob a licença MIT. Mermaid, KaTeX e highlight.js, incluídos no pacote, mantêm suas próprias licenças. | Rilasciato con licenza MIT. Mermaid, KaTeX e highlight.js, inclusi nel pacchetto, mantengono le proprie licenze. | Распространяется по лицензии MIT. Встроенные Mermaid, KaTeX и highlight.js сохраняют собственные лицензии. | MIT lisansı altında yayımlanmıştır. Pakete dahil Mermaid, KaTeX ve highlight.js kendi lisanslarını korur. | Uitgebracht onder de MIT-licentie. De meegeleverde Mermaid, KaTeX en highlight.js behouden hun eigen licenties. | Dirilis di bawah lisensi MIT. Mermaid, KaTeX, dan highlight.js yang disertakan tetap memakai lisensinya masing-masing. | Phát hành theo giấy phép MIT. Mermaid, KaTeX và highlight.js đi kèm vẫn giữ giấy phép riêng của chúng. | صدر بموجب ترخيص MIT. وتحتفظ مكتبات Mermaid وKaTeX وhighlight.js المضمّنة بتراخيصها الخاصة.
 h_docs | 完整文档 | 詳細ドキュメント | 전체 문서 | Documentación completa | Documentation complète | Vollständige Dokumentation | Documentação completa | Documentazione completa | Полная документация | Tam belgeler | Volledige documentatie | Dokumentasi lengkap | Tài liệu đầy đủ | الوثائق الكاملة
 """
 rows = {}
@@ -77,6 +79,10 @@ brew install xcodegen
 
 {g('build_note')}
 
+## {g('h_license')}
+
+{g('license_note')} [LICENSE](../LICENSE) · [THIRD_PARTY_NOTICES](../Resources/vendor/THIRD_PARTY_NOTICES.md)
+
 ## {g('h_docs')}
 
 [繁體中文](../README.md) · [English](../README.en.md)
@@ -84,7 +90,7 @@ brew install xcodegen
         if lang == "ar":
             body = body.replace("{switcher}", "")
             head, rest = body.split("\n\n", 2)[0], body.split("\n\n", 2)
-            body = f"# MDRead\n\n{switcher('', '../')}\n\n<div dir=\"rtl\">\n\n{g('tagline')}\n\n## {g('h_features')}\n\n{feats}\n\n</div>\n\n## {g('h_shots')}\n\n{shots_md('../')}\n\n![{NAMES['ja']}](../assets/screens/lang-ja.png)\n\n![{NAMES['ar']}](../assets/screens/lang-ar.png)\n\n## {g('h_build')}\n\n```bash\nbrew install xcodegen\n./scripts/smoke.sh\n```\n\n{g('build_note')}\n\n## {g('h_docs')}\n\n[繁體中文](../README.md) · [English](../README.en.md)\n"
+            body = f"# MDRead\n\n{switcher('', '../')}\n\n<div dir=\"rtl\">\n\n{g('tagline')}\n\n## {g('h_features')}\n\n{feats}\n\n</div>\n\n## {g('h_shots')}\n\n{shots_md('../')}\n\n![{NAMES['ja']}](../assets/screens/lang-ja.png)\n\n![{NAMES['ar']}](../assets/screens/lang-ar.png)\n\n## {g('h_build')}\n\n```bash\nbrew install xcodegen\n./scripts/smoke.sh\n```\n\n{g('build_note')}\n\n## {g('h_license')}\n\n{g('license_note')} [LICENSE](../LICENSE) · [THIRD_PARTY_NOTICES](../Resources/vendor/THIRD_PARTY_NOTICES.md)\n\n## {g('h_docs')}\n\n[繁體中文](../README.md) · [English](../README.en.md)\n"
         (root/"docs"/f"README.{lang}.md").write_text(body, encoding="utf-8")
     print("generated", len(L))
 

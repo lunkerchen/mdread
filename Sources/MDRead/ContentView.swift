@@ -148,6 +148,8 @@ struct ContentView: View {
                 box: box,
                 onActiveHeading: { activeHeading = $0 },
                 onExternalLink: { url in
+                    guard let scheme = url.scheme?.lowercased(),
+                          ["http", "https", "mailto"].contains(scheme) else { return }
                     NSWorkspace.shared.open(url)
                 },
                 onReady: {}
