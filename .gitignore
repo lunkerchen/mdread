@@ -2,3 +2,4 @@ build/
 MDRead.xcodeproj/
 .DS_Store
 *.xcuserstate
+Config/Local.xcconfig
