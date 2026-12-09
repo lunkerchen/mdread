@@ -45,7 +45,7 @@ fi
 
 echo "== single installed bundle =="
 # Spotlight can lag behind deletions, so count only bundles that still exist.
-bundles() { mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" 2>/dev/null | while read -r p; do [ -d "$p" ] && echo "$p"; done; }
+bundles() { mdfind "kMDItemCFBundleIdentifier == 'com.lunker.mdread'" 2>/dev/null | while read -r p; do if [ -d "$p" ]; then echo "$p"; fi; done; }
 count=$(bundles | wc -l | tr -d ' ')
 echo "bundles with com.lunker.mdread: $count"
 if [ "$count" -gt 1 ]; then
