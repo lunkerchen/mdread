@@ -115,7 +115,6 @@ struct MarkdownWebView: NSViewRepresentable {
                 readingMinutes: model.readingMinutes,
                 wordCount: model.wordCount
             )
-            handler.documentDirectory = model.url?.deletingLastPathComponent()
 
             webView.pageZoom = zoom
 
@@ -296,16 +295,19 @@ struct MarkdownWebView: NSViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            // Anything that leaves the page becomes a system open, never an
-            // in-place navigation.
-            if navigationAction.navigationType == .linkActivated,
-               let url = navigationAction.request.url,
-               !url.absoluteString.hasPrefix(WebAssets.scheme) {
-                parent.onExternalLink(url)
-                decisionHandler(.cancel)
+            // Only the page itself may load; everything else (meta refresh,
+            // script navigation, frames, other mdread-res hosts) is cancelled.
+            // Clicked links go to the system opener, which filters schemes.
+            let url = navigationAction.request.url
+            if url?.scheme == WebAssets.scheme, url?.host == "page" {
+                decisionHandler(.allow)
                 return
             }
-            decisionHandler(.allow)
+            Log.write("navigation cancelled: \(url?.absoluteString ?? "nil")")
+            if navigationAction.navigationType == .linkActivated, let url {
+                parent.onExternalLink(url)
+            }
+            decisionHandler(.cancel)
         }
 
         // MARK: Bridge
@@ -314,6 +316,10 @@ struct MarkdownWebView: NSViewRepresentable {
             _ controller: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
+            // Hostile page content must not reach the bridge from a subframe.
+            let origin = message.frameInfo.securityOrigin
+            guard message.frameInfo.isMainFrame,
+                  origin.protocol == WebAssets.scheme, origin.host == "page" else { return }
             switch message.name {
             case "copyCode":
                 guard let text = message.body as? String else { return }

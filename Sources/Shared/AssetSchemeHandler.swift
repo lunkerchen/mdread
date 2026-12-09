@@ -17,8 +17,10 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Set before a load; consumed by the `page` route.
     var pageHTML: String = ""
 
-    /// Directory the open document lives in, used to resolve relative images.
-    var documentDirectory: URL?
+    /// The `file` route serves only these (images/media), never scripts or HTML.
+    private static let servedFileExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "avif", "svg", "mp4"
+    ]
 
     private let mimeTypes: [String: String] = [
         "html": "text/html",
@@ -83,6 +85,10 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let url = URL(fileURLWithPath: path).standardizedFileURL
+        guard Self.servedFileExtensions.contains(url.pathExtension.lowercased()) else {
+            task.didFailWithError(URLError(.noPermissionsToReadFile))
+            return
+        }
         guard let data = try? Data(contentsOf: url) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return

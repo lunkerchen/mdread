@@ -25,7 +25,7 @@ enum HTMLTemplate {
         let scheme = WebAssets.scheme
         let base = assetBase ?? "\(scheme)://"
         let cspTag = includeCSP
-            ? "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src \(scheme): 'nonce-\(nonce)'; style-src \(scheme): 'unsafe-inline'; img-src \(scheme): data: https:; font-src \(scheme): data:; media-src \(scheme): https:;\">"
+            ? "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'nonce-\(nonce)'; style-src \(scheme): 'unsafe-inline'; img-src \(scheme): data:; font-src \(scheme): data:; media-src \(scheme):; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';\">"
             : ""
 
         let scripts = [
