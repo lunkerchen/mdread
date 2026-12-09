@@ -49,6 +49,10 @@ brew install xcodegen
 
 يتطلب macOS 14 أو أحدث وXcode 16 أو أحدث.
 
+## الترخيص
+
+صدر بموجب ترخيص MIT. وتحتفظ مكتبات Mermaid وKaTeX وhighlight.js المضمّنة بتراخيصها الخاصة. [LICENSE](../LICENSE) · [THIRD_PARTY_NOTICES](../Resources/vendor/THIRD_PARTY_NOTICES.md)
+
 ## الوثائق الكاملة
 
 [繁體中文](../README.md) · [English](../README.en.md)
