@@ -13,18 +13,35 @@ python3 -c 'import PIL' 2>/dev/null || { echo "missing Pillow: pip install pillo
 # Shots change the app's settings; save the user's own and put them back at exit.
 PREFS_BAK="$(mktemp "${TMPDIR:-/tmp}/mdread-prefs.XXXXXX")"
 # `defaults export` of a missing domain still writes an empty plist, so test existence first.
-if defaults read $D >/dev/null 2>&1 && defaults export $D "$PREFS_BAK"; then HAD_PREFS=1; else HAD_PREFS=0; fi
-restore_prefs() {
-  pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null
-  defaults delete $D 2>/dev/null
-  [ "$HAD_PREFS" = 1 ] && defaults import $D "$PREFS_BAK"
-  rm -f "$PREFS_BAK"
-}
-trap restore_prefs EXIT
+# If the domain exists but cannot be backed up, stop before touching anything.
+if defaults read $D >/dev/null 2>&1; then
+  if ! defaults export $D "$PREFS_BAK"; then
+    echo "FAIL: cannot back up existing $D settings; nothing was changed" >&2
+    rm -f "$PREFS_BAK"; exit 1
+  fi
+  HAD_PREFS=1
+else
+  HAD_PREFS=0
+fi
 
 # Open samples from a neutral path so the status bar does not show the owner's home directory.
-DEMO=/tmp/mdread-demo
-rm -rf "$DEMO"; mkdir -p "$DEMO"; cp -R "$ROOT"/samples/. "$DEMO"/
+# Fresh private dir, so no fixed path is ever deleted.
+DEMO="$(mktemp -d /tmp/mdread-demo.XXXXXX)"
+cp -R "$ROOT"/samples/. "$DEMO"/
+
+restore_prefs() {
+  pkill -9 -f "MDRead.app/Contents/MacOS/MDRead" 2>/dev/null
+  rm -rf "$DEMO"
+  if [ "$HAD_PREFS" = 1 ]; then
+    # import replaces the whole domain; keep the backup unless it succeeded
+    if defaults import $D "$PREFS_BAK"; then rm -f "$PREFS_BAK"
+    else echo "WARNING: could not restore settings; backup kept at $PREFS_BAK" >&2; fi
+  else
+    defaults delete $D 2>/dev/null
+    rm -f "$PREFS_BAK"
+  fi
+}
+trap restore_prefs EXIT
 
 shot() { # name theme lang file [extra args]
   local name=$1 theme=$2 lang=$3 file=$4; shift 4
