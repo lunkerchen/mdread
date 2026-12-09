@@ -146,6 +146,7 @@ scripts/smoke.sh           End-to-end smoke test
 scripts/screenshots.sh     Regenerates assets/screens
 scripts/check-i18n.py      Verifies translations are complete
 scripts/gen-readmes.py     Generates the per-language READMEs in docs/
+scripts/gen-icon.py        Generates the app icon into Assets.xcassets
 ```
 
 ## Differences from MacMD Viewer

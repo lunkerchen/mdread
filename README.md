@@ -156,6 +156,7 @@ scripts/smoke.sh           端對端冒煙測試
 scripts/screenshots.sh     重新產生 assets/screens 的截圖
 scripts/check-i18n.py      驗證 16 種語言的翻譯是否完整
 scripts/gen-readmes.py     產生 docs/ 下各語言的 README
+scripts/gen-icon.py        產生 app 圖示到 Assets.xcassets
 ```
 
 ## 與 MacMD Viewer 的差異
