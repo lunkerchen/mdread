@@ -7,7 +7,7 @@
   'use strict';
 
   var bridge = (window.webkit && window.webkit.messageHandlers) || {};
-  var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
   function post(name, payload) {
     var handler = bridge[name];
@@ -221,13 +221,20 @@
     });
   }
 
+  var mermaidDone = Promise.resolve();
+
+  // Renders run one after another, so quick theme switches cannot interleave.
+  function queueMermaid() {
+    mermaidDone = mermaidDone.then(renderMermaid).then(measureHeadings);
+  }
+
   function renderMermaid() {
     if (!window.mermaid) return;
     try {
       window.mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
-        theme: dark ? 'dark' : 'default',
+        theme: darkQuery.matches ? 'dark' : 'default',
         fontFamily: getComputedStyle(document.body).fontFamily,
         flowchart: { htmlLabels: true, curve: 'basis' }
       });
@@ -235,10 +242,21 @@
         document.querySelectorAll('.markdown-body pre.mermaid')
       );
       if (!nodes.length) return;
-      window.mermaid.run({ nodes: nodes, suppressErrors: true }).then(
-        function () { wireMermaidDiagrams(); },
-        function () { wireMermaidDiagrams(); }
-      );
+      nodes.forEach(function (node) {
+        if (node.mdreadSource == null) {
+          node.mdreadSource = node.textContent;
+          return;
+        }
+        // Hold the height while the drawing is replaced, or the page would jump.
+        node.style.minHeight = node.offsetHeight + 'px';
+        node.removeAttribute('data-processed');
+        node.textContent = node.mdreadSource;
+      });
+      var finish = function () {
+        nodes.forEach(function (node) { node.style.minHeight = ''; });
+        wireMermaidDiagrams();
+      };
+      return window.mermaid.run({ nodes: nodes, suppressErrors: true }).then(finish, finish);
     } catch (error) {
       // A malformed diagram must not take the rest of the document with it.
       console.warn('mermaid failed:', error);
@@ -285,7 +303,9 @@
 
       if (href) {
         event.preventDefault();
-        post('linkClick', { kind: 'external', value: anchor.href });
+        // Resolving a relative href here would lose any leading "../".
+        var absolute = /^[a-z][a-z0-9+.-]*:/i.test(href);
+        post('linkClick', { kind: 'external', value: absolute ? anchor.href : href });
       }
     });
   }
@@ -376,15 +396,44 @@
     post('ready', { headings: headings.length });
   };
 
+  /* --------------------------------------------------------- scroll restore */
+
+  // Where the reader was before a live reload, passed by the app as ?y=.
+  var restoreY = Number(new URLSearchParams(window.location.search).get('y')) || 0;
+
+  function restoreScroll() {
+    if (restoreY) window.scrollTo(0, restoreY);
+  }
+
+  // Once the user moves, their position wins.
+  ['wheel', 'keydown', 'pointerdown'].forEach(function (name) {
+    window.addEventListener(name, function () { restoreY = 0; }, { passive: true });
+  });
+
+  // Called from Swift before a reload; a pending restore is the true position.
+  window.mdreadScrollY = function () { return restoreY || window.scrollY; };
+
   /* ------------------------------------------------------------------- boot */
 
   function boot() {
     renderMath();
     wireCodeBlocks();
     wireTables();
-    renderMermaid();
+    queueMermaid();
+    darkQuery.addEventListener('change', queueMermaid);
     wireLinks();
     window.mdreadReady();
+
+    // Images and diagrams add height late, so restore now and again after both.
+    restoreScroll();
+    var loaded = new Promise(function (resolve) {
+      if (document.readyState === 'complete') resolve();
+      else window.addEventListener('load', resolve);
+    });
+    Promise.all([mermaidDone, loaded]).then(function () {
+      restoreScroll();
+      restoreY = 0;
+    });
   }
 
   if (document.readyState === 'loading') {

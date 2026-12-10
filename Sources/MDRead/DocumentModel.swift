@@ -38,20 +38,20 @@ final class DocumentModel {
     var liveReload = true
 
     private var watcher: DispatchSourceFileSystemObject?
-    private var watchDescriptor: Int32 = -1
 
     // MARK: - Loading
 
     func open(_ url: URL) {
+        rescanWork?.cancel()
         self.url = url
-        reload()
         startWatching(url)
+        reload()
     }
 
     func reload() {
         guard let url else { return }
         do {
-            let text = try Self.readMarkdown(at: url)
+            let text = try MarkdownFile.read(url)
             let result = MarkdownRenderer.render(markdown: text)
             bodyHTML = rewriteRelativeImages(in: result.html, base: url.deletingLastPathComponent())
             headings = result.headings
@@ -77,7 +77,6 @@ final class DocumentModel {
 
         let descriptor = Darwin.open(url.path, O_EVTONLY)
         guard descriptor >= 0 else { return }
-        watchDescriptor = descriptor
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor,
@@ -86,14 +85,7 @@ final class DocumentModel {
         )
 
         source.setEventHandler { [weak self] in
-            guard let self else { return }
-            let flags = source.data
-            if flags.contains(.rename) || flags.contains(.delete) {
-                // Editors that save atomically replace the inode; re-arm.
-                self.scheduleRescan()
-            } else {
-                self.scheduleRescan()
-            }
+            self?.scheduleRescan(after: 0.12)
         }
 
         source.setCancelHandler { [descriptor] in
@@ -107,25 +99,24 @@ final class DocumentModel {
     private func stopWatching() {
         watcher?.cancel()
         watcher = nil
-        watchDescriptor = -1
     }
 
     /// Coalesce burst writes (editors flush several events per save).
     private var rescanWork: DispatchWorkItem?
 
-    private func scheduleRescan() {
+    private func scheduleRescan(after delay: TimeInterval) {
         rescanWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, let url = self.url else { return }
-            guard self.liveReload else { return }
-            self.reload()
-            // Atomic saves replace the file; re-attach the watcher.
-            if self.watcher == nil || self.watchDescriptor < 0 {
-                self.startWatching(url)
-            }
+            // Atomic saves replace the file, so always re-attach to whatever is at
+            // the path now, and before reading so that no later save is missed.
+            self.startWatching(url)
+            if self.liveReload { self.reload() }
+            // Deleted or mid-replace: look again until the file is back.
+            if self.watcher == nil { self.scheduleRescan(after: 1) }
         }
         rescanWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     deinit {
@@ -133,13 +124,6 @@ final class DocumentModel {
     }
 
     // MARK: - Helpers
-
-    private static func readMarkdown(at url: URL) throws -> String {
-        let data = try Data(contentsOf: url)
-        if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
-        if let latin = String(data: data, encoding: .isoLatin1) { return latin }
-        throw CocoaError(.fileReadInapplicableStringEncoding)
-    }
 
     /// Points `<img src="local.png">` at the asset scheme so the page can stay
     /// under a strict content-security policy.

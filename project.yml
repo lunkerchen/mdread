@@ -111,3 +111,24 @@ targets:
               - net.daringfireball.markdown
               - public.markdown
               - public.plain-text
+
+  MDReadTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: tests/MDReadTests
+    dependencies:
+      - target: MDRead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lunker.mdread.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  MDRead:
+    build:
+      targets:
+        MDRead: all
+    test:
+      targets:
+        - MDReadTests

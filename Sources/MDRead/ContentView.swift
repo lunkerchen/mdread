@@ -148,6 +148,11 @@ struct ContentView: View {
                 box: box,
                 onActiveHeading: { activeHeading = $0 },
                 onExternalLink: { url in
+                    if url.isFileURL {
+                        let file = URL(fileURLWithPath: url.path).standardizedFileURL
+                        if MarkdownFile.isDocument(file) { model.open(file) }
+                        return
+                    }
                     guard let scheme = url.scheme?.lowercased(),
                           ["http", "https", "mailto"].contains(scheme) else { return }
                     NSWorkspace.shared.open(url)

@@ -69,11 +69,6 @@ struct MarkdownWebView: NSViewRepresentable {
         if context.coordinator.appliedTypography != typography {
             context.coordinator.applyTypography(typography, to: webView)
         }
-
-        if context.coordinator.appliedTheme != theme {
-            context.coordinator.appliedTheme = theme
-            context.coordinator.applyTheme(theme, to: webView)
-        }
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -91,9 +86,10 @@ struct MarkdownWebView: NSViewRepresentable {
         weak var webView: WKWebView?
         var handler: AssetSchemeHandler?
         var loadedKey: String = ""
-        var appliedTheme: ThemeMode?
         var appliedTypography = ""
         private var pendingScrollTarget: String?
+        private var loadedPath: String?
+        private var restoredScroll: Double = 0
 
         init(_ parent: MarkdownWebView) {
             self.parent = parent
@@ -102,9 +98,32 @@ struct MarkdownWebView: NSViewRepresentable {
         // MARK: Loading
 
         func load(model: DocumentModel, zoom: Double) {
+            guard let webView else { return }
+
+            let key = model.renderKey
+            let isSameDocument = loadedPath == model.url?.path
+            loadedKey = key
+            loadedPath = model.url?.path
+
+            guard isSameDocument else {
+                loadPage(model: model, zoom: zoom, scroll: 0)
+                return
+            }
+            // A page still loading has not scrolled yet; keep what it was given.
+            guard !webView.isLoading else {
+                loadPage(model: model, zoom: zoom, scroll: restoredScroll)
+                return
+            }
+            webView.evaluateJavaScript("window.mdreadScrollY()") { [weak self] value, _ in
+                guard let self, self.loadedKey == key else { return }
+                self.loadPage(model: model, zoom: zoom, scroll: (value as? NSNumber)?.doubleValue ?? 0)
+            }
+        }
+
+        private func loadPage(model: DocumentModel, zoom: Double, scroll: Double) {
             guard let webView, let handler else { return }
 
-            loadedKey = model.renderKey
+            restoredScroll = scroll
             Log.write("load key=\(model.renderKey) html=\(model.bodyHTML.count) bytes")
             let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
 
@@ -118,7 +137,7 @@ struct MarkdownWebView: NSViewRepresentable {
 
             webView.pageZoom = zoom
 
-            var request = URLRequest(url: URL(string: "\(WebAssets.scheme)://page/index.html")!)
+            var request = URLRequest(url: URL(string: "\(WebAssets.scheme)://page/index.html?y=\(scroll)")!)
             request.cachePolicy = .reloadIgnoringLocalCacheData
             webView.load(request)
         }
@@ -133,17 +152,6 @@ struct MarkdownWebView: NSViewRepresentable {
                 source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true
             ))
             webView.evaluateJavaScript(script)
-        }
-
-        func applyTheme(_ theme: ThemeMode, to webView: WKWebView) {
-            guard let value = theme.cssValue else {
-                webView.evaluateJavaScript("document.documentElement.style.removeProperty('color-scheme');")
-                return
-            }
-            let js = """
-            document.documentElement.style.colorScheme = '\(value)';
-            """
-            webView.evaluateJavaScript(js)
         }
 
         // MARK: Navigation
@@ -335,7 +343,9 @@ struct MarkdownWebView: NSViewRepresentable {
                 guard let payload = message.body as? [String: Any],
                       let kind = payload["kind"] as? String,
                       let value = payload["value"] as? String else { return }
-                if kind == "external", let url = URL(string: value) {
+                // Relative links are relative to the document, not to the page URL.
+                if kind == "external",
+                   let url = URL(string: value, relativeTo: parent.model.url)?.absoluteURL {
                     parent.onExternalLink(url)
                 }
 
