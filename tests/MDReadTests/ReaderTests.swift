@@ -365,6 +365,35 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(top, 0, accuracy: 100)
     }
 
+    func testSectionLinkClickedWhileThePageIsStillLoadingEndsAtThatSection() async throws {
+        let diagrams = (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
+        let filler = (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        let web = try await openWindow(try write(
+            "# Home\n\n[a](#target)\n\n\(diagrams)## Target\n\n\(filler)", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            document.addEventListener('DOMContentLoaded', function () {
+              document.querySelector('.markdown-body a').click();
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        try await reloadAndWaitForTheNewPage(web)
+        try await eventually("diagrams drawn") {
+            try await self.number(web, "document.querySelectorAll('pre.mermaid .mermaid-expand-btn').length") == 12
+        }
+        try await Task.sleep(for: .seconds(2)) // the smooth scroll
+        let top = try await number(web, "document.querySelector('.markdown-body h2').getBoundingClientRect().top")
+        XCTAssertEqual(top, 0, accuracy: 100)
+    }
+
+    func testLinkWithoutAnAddressDoesNotReloadThePage() async throws {
+        let web = try await openWindow(try write("# Home\n\n[a]()\n", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        try await js(web, "(window.samePage = 1, document.querySelector('.markdown-body a').click())")
+        try await Task.sleep(for: .seconds(1))
+        let samePage = try await number(web, "window.samePage")
+        XCTAssertEqual(samePage, 1)
+    }
+
     func testLinksWithSpacesAroundTheAddressStillWork() async throws {
         try write("# Two\n", to: "two.md")
         let web = try await openWindow(try write("# Home\n\n<a href=\" two.md \">x</a>\n", to: "one.md"))
