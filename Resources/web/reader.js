@@ -295,6 +295,7 @@
         event.preventDefault();
         var target = document.getElementById(href.slice(1));
         if (target) {
+          restoreY = 0;
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
           post('linkClick', { kind: 'anchor', value: href.slice(1) });
         }
@@ -406,9 +407,16 @@
     if (restoreY) window.scrollTo(0, restoreY);
   }
 
-  // Once the user moves, their position wins.
-  ['wheel', 'keydown', 'pointerdown'].forEach(function (name) {
-    window.addEventListener(name, function () { restoreY = 0; }, { passive: true });
+  // Once the user scrolls, their position wins. Other keys and clicks do not count,
+  // and scrollY cannot tell: it also changes while diagrams are being drawn.
+  var SCROLL_KEYS = [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
+  function userScrolled() { restoreY = 0; }
+  window.addEventListener('wheel', userScrolled, { passive: true });
+  window.addEventListener('keydown', function (event) {
+    if (SCROLL_KEYS.indexOf(event.key) >= 0) userScrolled();
+  });
+  window.addEventListener('pointerdown', function (event) {
+    if (event.clientX >= document.documentElement.clientWidth) userScrolled(); // scrollbar
   });
 
   // Called from Swift before a reload; a pending restore is the true position.

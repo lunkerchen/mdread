@@ -8,18 +8,14 @@ enum MarkdownFile {
     /// Gate for paths that come from outside (URL scheme, links in a document):
     /// only existing text documents may be opened, never apps or scripts.
     static func isDocument(_ url: URL) -> Bool {
-        let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey])
-        return extensions.contains(url.pathExtension.lowercased()) && values?.isRegularFile == true
+        let target = url.resolvingSymlinksInPath()
+        let values = try? target.resourceValues(forKeys: [.isRegularFileKey])
+        return extensions.contains(target.pathExtension.lowercased()) && values?.isRegularFile == true
     }
 
     static func read(_ url: URL) throws -> String {
         let data = try Data(contentsOf: url)
         if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
-
-        // CJK text has runs of high bytes. Lone ones are Western symbols (©, °, £),
-        // which Foundation would score as Shift_JIS katakana.
-        if !zip(data, data.dropFirst()).contains(where: { $0 >= 0x80 && $1 >= 0x80 }),
-           let western = String(data: data, encoding: .windowsCP1252) { return western }
 
         // Big5 and GB 18030 bytes often decode as each other, so let Foundation
         // score the candidates instead of taking the first that succeeds.
@@ -34,11 +30,23 @@ enum MarkdownFile {
             convertedString: &text,
             usedLossyConversion: nil
         )
-        if detected != 0, let text { return text as String }
+        if detected != 0, let text, !isWestern(data, misreadAs: text as String) { return text as String }
+        if let western = String(data: data, encoding: .windowsCP1252) { return western }
 
-        // Latin-1 maps every byte, so this only fails if Foundation does.
+        // CP1252 leaves five bytes undefined. Latin-1 maps every byte, so this only fails if Foundation does.
         if let latin = String(data: data, encoding: .isoLatin1) { return latin }
         throw CocoaError(.fileReadInapplicableStringEncoding)
+    }
+
+    /// Foundation scores lone Western symbols as East Asian text: ©, ° and £ as
+    /// half-width katakana, which real text writes in runs, and no-break spaces
+    /// as the first half of a Chinese character.
+    private static func isWestern(_ data: Data, misreadAs text: String) -> Bool {
+        let hasRuns = zip(data, data.dropFirst()).contains { $0 >= 0x80 && $1 >= 0x80 }
+        return !hasRuns && (
+            data.allSatisfy { $0 < 0x80 || $0 == 0xA0 }
+                || text.unicodeScalars.allSatisfy { $0.isASCII || (0xFF61...0xFF9F).contains($0.value) }
+        )
     }
 
     private static func cfEncoding(_ encoding: CFStringEncodings) -> UInt {

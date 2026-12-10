@@ -5,6 +5,7 @@ import XCTest
 @testable import MDRead
 
 /// Drives the real reader window, so each test asserts what a user would see.
+/// Needs an unlocked screen: WebKit slows hidden pages down and the waits time out.
 @MainActor
 final class ReaderTests: XCTestCase {
 
@@ -129,6 +130,27 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(after, 500, accuracy: 2)
     }
 
+    func testPressingAKeyWithoutScrollingKeepsTheRestore() async throws {
+        // The diagrams above the reader's position add their height late.
+        let web = try await openWindow(try write(
+            "# Top\n\n" + (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
+                + "Last line\n", to: "long.md"))
+        let drawn = "document.querySelectorAll('pre.mermaid svg[id]').length"
+        try await eventually("diagrams drawn") { try await self.number(web, drawn) == 12 }
+        try await js(web, "window.scrollTo(0, 3000)")
+        let before = try await number(web, "window.scrollY")
+        XCTAssertEqual(before, 3000, accuracy: 2)
+
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            window.addEventListener('DOMContentLoaded', function () {
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        try await reloadAndWaitForTheNewPage(web)
+        try await eventually("diagrams drawn again") { try await self.number(web, drawn) == 12 }
+        try await eventually("scroll restored") { abs(try await self.number(web, "window.scrollY") - before) < 2 }
+    }
+
     func testSidebarJumpDuringAReloadWinsOverTheRestore() async throws {
         let web = try await openWindow(try write(
             "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined()
@@ -170,7 +192,10 @@ final class ReaderTests: XCTestCase {
             ("big5", chinese, cf(.big5)), ("gb18030", simplified, cf(.GB_18030_2000)),
             ("shiftjis", japanese, .shiftJIS), ("latin1", "# Café\n\nDéjà vu, señor.\n", .isoLatin1),
             ("latin1-symbols", "# Copyright © 2020, 25°C, £5\n", .isoLatin1),
-            ("cp1252", "# “Quote” – it’s\n", .windowsCP1252)
+            ("latin1-nbsp", "# a\u{a0}b\n", .isoLatin1),
+            ("cp1252", "# “Quote” – it’s\n", .windowsCP1252),
+            ("shiftjis-katakana", "# テスト\n", .shiftJIS), ("big5-short", "# 一\n", cf(.big5)),
+            ("gb18030-emoji", "# 会议记录 😀\n", cf(.GB_18030_2000))
         ]
         for (name, text, encoding) in cases {
             let file = folder.appendingPathComponent("\(name).md")
@@ -292,6 +317,10 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(MarkdownFile.isDocument(link))
         XCTAssertFalse(MarkdownFile.isDocument(directory))
         XCTAssertFalse(MarkdownFile.isDocument(pipe))
+        let disguised = folder.appendingPathComponent("disguised.md")
+        try FileManager.default.createSymbolicLink(
+            at: disguised, withDestinationURL: try write("echo hi", to: "run.command"))
+        XCTAssertFalse(MarkdownFile.isDocument(disguised))
     }
 
     func testLinksToOtherLocalFilesOpenNothing() async throws {
