@@ -10,6 +10,10 @@ packages:
   swift-markdown:
     url: https://github.com/apple/swift-markdown
     from: 0.5.0
+  # The parser inside swift-markdown, used directly on files nested too deep for it.
+  swift-cmark:
+    url: https://github.com/swiftlang/swift-cmark.git
+    from: 0.9.0
 
 configFiles:
   Debug: Config/Signing.xcconfig
@@ -37,6 +41,10 @@ targets:
     dependencies:
       - package: swift-markdown
         product: Markdown
+      - package: swift-cmark
+        product: cmark-gfm
+      - package: swift-cmark
+        product: cmark-gfm-extensions
       - target: MDReadQL
         embed: true
     settings:
@@ -86,6 +94,10 @@ targets:
     dependencies:
       - package: swift-markdown
         product: Markdown
+      - package: swift-cmark
+        product: cmark-gfm
+      - package: swift-cmark
+        product: cmark-gfm-extensions
     settings:
       base:
         PRODUCT_NAME: MDReadQL
