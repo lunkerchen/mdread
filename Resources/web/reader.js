@@ -287,12 +287,12 @@
 
   // Not in boot(): an unhandled click would make WebKit load the page again.
   document.addEventListener('click', function (event) {
-    var anchor = event.target.closest && event.target.closest('a');
+    var anchor = event.target.closest && event.target.closest('a[href]');
     if (!anchor) return;
-    var href = (anchor.getAttribute('href') || '').trim();
+    event.preventDefault();
+    var href = anchor.getAttribute('href').trim();
 
     if (href.charAt(0) === '#') {
-      event.preventDefault();
       var target = document.getElementById(href.slice(1));
       if (target) {
         jumpTo(target);
@@ -302,7 +302,6 @@
     }
 
     if (href) {
-      event.preventDefault();
       // Resolving a relative href here would lose any leading "../".
       var absolute = /^[a-z][a-z0-9+.-]*:/i.test(href);
       post('linkClick', { kind: 'external', value: absolute ? anchor.href : href });
@@ -311,15 +310,16 @@
 
   var jumpTarget = null;
 
+  function showJumpTarget() {
+    if (jumpTarget) jumpTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   // Diagrams above the target add their height late, so jump again after them.
   function jumpTo(node) {
     restoreY = 0; // a jump is a user move too
     jumpTarget = node;
-    function go() {
-      if (jumpTarget === node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    go();
-    mermaidDone.then(go);
+    showJumpTarget();
+    mermaidDone.then(showJumpTarget);
   }
 
   /* --------------------------------------------------------------- scrollspy */
@@ -443,6 +443,7 @@
     wireCodeBlocks();
     wireTables();
     queueMermaid();
+    mermaidDone.then(showJumpTarget); // for a jump made before the first drawing was queued
     darkQuery.addEventListener('change', queueMermaid);
     window.mdreadReady();
 
