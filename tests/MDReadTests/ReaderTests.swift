@@ -34,7 +34,7 @@ final class ReaderTests: XCTestCase {
     func testLiveReloadSurvivesRepeatedAtomicSaves() async throws {
         let file = try write("# v0", to: "doc.md")
         let model = DocumentModel()
-        model.open(file)
+        try await open(file, in: model)
         for version in 1...3 {
             try Data("# v\(version)".utf8).write(to: file, options: .atomic)
             try await eventually("save \(version) shown") { model.bodyHTML.contains("v\(version)") }
@@ -44,7 +44,7 @@ final class ReaderTests: XCTestCase {
     func testLiveReloadSurvivesDeleteThenRecreate() async throws {
         let file = try write("# before", to: "doc.md")
         let model = DocumentModel()
-        model.open(file)
+        try await open(file, in: model)
         try FileManager.default.removeItem(at: file)
         try await Task.sleep(for: .milliseconds(600))
         try write("# after", to: "doc.md")
@@ -55,13 +55,90 @@ final class ReaderTests: XCTestCase {
         let file = try write("# v0", to: "doc.md")
         let model = DocumentModel()
         model.liveReload = false
-        model.open(file)
+        try await open(file, in: model)
         try Data("# v1".utf8).write(to: file, options: .atomic)
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertTrue(model.bodyHTML.contains("v0"), "live reload is off")
         model.liveReload = true
         try Data("# v2".utf8).write(to: file, options: .atomic)
         try await eventually("save after re-enabling shown") { model.bodyHTML.contains("v2") }
+    }
+
+    // MARK: - Background parsing
+
+    /// Slow enough to parse that everything asked for next finishes first.
+    private let slowText = "# Slow\n\n" + String(repeating: "Some *text* with `code`.\n\n", count: 15_000)
+
+    func testASlowFileNeverReplacesTheOneOpenedAfterIt() async throws {
+        let slow = try write(slowText, to: "slow.md")
+        let model = DocumentModel()
+        let start = Date()
+        try await open(slow, in: model)
+        let parseTime = Date().timeIntervalSince(start)
+
+        let token = model.reloadToken
+        let quick = try write("# Quick", to: "quick.md")
+        model.reload()
+        try await Task.sleep(for: .milliseconds(30)) // lets the load start
+        model.open(quick)
+        XCTAssertEqual(model.reloadToken, token, "the slow load must still be running")
+        XCTAssertEqual(model.url, slow, "the old document stays whole until the new one is ready")
+        try await eventually("quick file shown") { model.url == quick }
+        try await Task.sleep(for: .seconds(parseTime * 3 + 0.3))
+        XCTAssertEqual(model.url, quick)
+        XCTAssertEqual(model.headings.map(\.text), ["Quick"])
+        XCTAssertEqual(model.reloadToken, token + 1, "only the last file asked for may be shown")
+    }
+
+    func testASlowParseNeverReplacesALaterSave() async throws {
+        let file = try write(slowText, to: "doc.md")
+        let model = DocumentModel()
+        model.open(file)
+        try await Task.sleep(for: .milliseconds(100)) // lets the load read the old text
+        try Data("# Saved".utf8).write(to: file, options: .atomic)
+        XCTAssertNil(model.url, "the old text must still be parsing when the save lands")
+        model.reload()
+        let deadline = Date().addingTimeInterval(6)
+        while model.url == nil, Date() < deadline { await Task.yield() }
+        XCTAssertEqual(model.headings.map(\.text), ["Slow"], "results arrive in the order they were read")
+        try await eventually("save shown") { model.headings.first?.text == "Saved" }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(model.headings.map(\.text), ["Saved"])
+    }
+
+    func testAFileThatCannotBeReadDoesNotShowThePreviousOne() async throws {
+        let model = DocumentModel()
+        let file = try write("# First", to: "first.md")
+        try await open(file, in: model)
+        try await open(folder.appendingPathComponent("missing.md"), in: model)
+        XCTAssertNotNil(model.lastError)
+        XCTAssertEqual(model.bodyHTML, "")
+        XCTAssertEqual(model.headings, [])
+
+        try await open(file, in: model)
+        try FileManager.default.removeItem(at: file)
+        model.reload()
+        try await eventually("error shown") { model.lastError != nil }
+        XCTAssertEqual(model.headings.map(\.text), ["First"], "a failed reload keeps the text on screen")
+    }
+
+    func testDeeplyNestedFilesOpen() async throws {
+        let model = DocumentModel()
+        model.open(try write(String(repeating: "> ", count: 200) + "deep", to: "deep.md"))
+        try await eventually("file opened") { model.bodyHTML.contains("deep") }
+    }
+
+    func testMermaidLoadsOnlyOnceADiagramIsAdded() async throws {
+        let file = try write("# T\n\nText\n", to: "doc.md")
+        let web = try await openWindow(file)
+        try await eventually("page finished") { !web.isLoading }
+        let loaded = try await js(web, "!!window.mermaid") as? Bool
+        XCTAssertEqual(loaded, false, "5.5 MB that this page does not need")
+
+        try Data("# T\n\n```mermaid\ngraph TD; A-->B\n```\n".utf8).write(to: file, options: .atomic)
+        try await eventually("diagram drawn") {
+            try await self.number(web, "document.querySelectorAll('pre.mermaid svg[id]').length") == 1
+        }
     }
 
     func testReloadKeepsScrollPosition() async throws {
@@ -202,7 +279,7 @@ final class ReaderTests: XCTestCase {
 
     // MARK: - Encoding
 
-    func testReadsCommonNonUTF8Encodings() throws {
+    func testReadsCommonNonUTF8Encodings() async throws {
         let cf: (CFStringEncodings) -> String.Encoding = {
             String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding($0.rawValue)))
         }
@@ -223,7 +300,7 @@ final class ReaderTests: XCTestCase {
             let file = folder.appendingPathComponent("\(name).md")
             try XCTUnwrap(text.data(using: encoding), name).write(to: file)
             let model = DocumentModel()
-            model.open(file)
+            try await open(file, in: model)
             let heading = String(text.prefix { $0 != "\n" }.dropFirst(2))
             XCTAssertEqual(model.headings.first?.text, heading, name)
             XCTAssertEqual(try MarkdownFile.read(file), text, name)
@@ -238,11 +315,11 @@ final class ReaderTests: XCTestCase {
         }
     }
 
-    func testUTF8ByteOrderMarkDoesNotBreakTheFirstHeading() throws {
+    func testUTF8ByteOrderMarkDoesNotBreakTheFirstHeading() async throws {
         let file = folder.appendingPathComponent("bom.md")
         try (Data([0xEF, 0xBB, 0xBF]) + Data("# Title".utf8)).write(to: file)
         let model = DocumentModel()
-        model.open(file)
+        try await open(file, in: model)
         XCTAssertEqual(model.headings.first?.text, "Title")
     }
 
@@ -255,7 +332,7 @@ final class ReaderTests: XCTestCase {
 
     func testPDFExportFollowsTheChosenTheme() async throws {
         let model = DocumentModel()
-        model.open(try write("# Title\n\nText\n", to: "doc.md"))
+        try await open(try write("# Title\n\nText\n", to: "doc.md"), in: model)
         for (theme, isLight) in [(ThemeMode.light, true), (.dark, false)] {
             let pdf = folder.appendingPathComponent("\(theme.rawValue).pdf")
             try await PDFExporter.export(model: model, theme: theme, to: pdf)
@@ -365,6 +442,25 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(top, 0, accuracy: 100)
     }
 
+    func testASectionLinkSurvivesTheOldPageFinishingWhileTheNewFileIsParsed() async throws {
+        let slow = try write(slowText + "## End\n\n" + String(repeating: "Text\n\n", count: 200), to: "slow.md")
+        let web = try await openWindow(try write("# Home\n\n[a](slow.md#end)\n", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        // Follows the link from a page whose load event is still to come.
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            window.addEventListener('DOMContentLoaded', function () {
+              var link = document.querySelector('.markdown-body a');
+              if (link) link.click();
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+        try await waitForHeading("Slow", in: web)
+        XCTAssertEqual(settings.lastDocumentPath, slow.path)
+        try await eventually("section shown") {
+            abs(try await self.number(web, "document.querySelector('.markdown-body h2').getBoundingClientRect().top")) < 100
+        }
+    }
+
     func testSectionLinkClickedWhileThePageIsStillLoadingEndsAtThatSection() async throws {
         let diagrams = (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
         let filler = (1...200).map { "Paragraph \($0)\n\n" }.joined()
@@ -460,6 +556,12 @@ final class ReaderTests: XCTestCase {
         let url = folder.appendingPathComponent(name)
         try Data(text.utf8).write(to: url)
         return url
+    }
+
+    /// Opening parses in the background; returns once the file is shown.
+    private func open(_ file: URL, in model: DocumentModel) async throws {
+        model.open(file)
+        try await eventually("\(file.lastPathComponent) opened") { model.url == file }
     }
 
     /// Parks the file so only this window picks it up, not the host app's own.

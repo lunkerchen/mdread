@@ -123,7 +123,7 @@ struct ContentView: View {
             }
             // Launch order is not guaranteed; re-check once the run loop settles.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                if model.url == nil, let late = PendingFile.drain() {
+                if model.requestedURL == nil, let late = PendingFile.drain() {
                     Log.write("late drain")
                     model.open(late)
                 }
@@ -135,10 +135,12 @@ struct ContentView: View {
 
     @ViewBuilder
     private var reader: some View {
-        if model.url == nil {
+        if model.requestedURL == nil {
             EmptyStateView { url in
                 model.open(url)
             }
+        } else if model.url == nil {
+            Color.clear // the first file is still being parsed
         } else {
             MarkdownWebView(
                 model: model,
@@ -275,7 +277,8 @@ struct ContentView: View {
     }
 
     private func exportPDF() {
-        guard model.url != nil else { return }
+        // While another file is being parsed, it could replace this one behind the panel.
+        guard model.url != nil, model.url == model.requestedURL else { return }
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]

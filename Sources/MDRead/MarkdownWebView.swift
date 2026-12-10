@@ -128,7 +128,7 @@ struct MarkdownWebView: NSViewRepresentable {
             guard let webView, let handler else { return }
 
             restoredScroll = scroll
-            Log.write("load key=\(model.renderKey) html=\(model.bodyHTML.count) bytes")
+            Log.write("load key=\(model.renderKey) html=\(model.bodyHTML.utf8.count) bytes")
             let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
 
             handler.pageHTML = HTMLTemplate.document(
@@ -195,8 +195,10 @@ struct MarkdownWebView: NSViewRepresentable {
             }
             if let section = followedLink.flatMap(sectionInLoadedFile) {
                 scroll(to: section, in: webView)
+                followedLink = nil
             }
-            followedLink = nil
+            // Keep it while the linked file is still being parsed and this is the old page.
+            if loadedPath == parent.model.requestedURL?.path { followedLink = nil }
             parent.onReady()
 
             if let pdfPath = LaunchOptions.exportPDFPath {

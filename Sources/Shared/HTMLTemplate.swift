@@ -28,6 +28,11 @@ enum HTMLTemplate {
             ? "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'nonce-\(nonce)'; style-src \(scheme): 'unsafe-inline'; img-src \(scheme): data:; font-src \(scheme): data:; media-src \(scheme):; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';\">"
             : ""
 
+        // 5.5 MB, so only for pages that may hold a diagram. Raw HTML can write the tag many ways.
+        // shortcut: misses a class name spelled with character entities, match the parsed DOM if that matters.
+        // Searched as bytes: String.contains takes 25 times longer, on the main thread.
+        let hasDiagram = Data(body.utf8).range(of: Data("mermaid".utf8)) != nil
+
         let script = { (path: String) in #"<script nonce="\#(nonce)" src="\#(base)\#(path)"></script>"# }
         let scripts = [
             "vendor/katex.min.js",
@@ -35,6 +40,7 @@ enum HTMLTemplate {
             "vendor/highlight.min.js",
             "vendor/mermaid.min.js"
         ]
+        .filter { $0 != "vendor/mermaid.min.js" || hasDiagram }
         .filter { WebAssets.exists($0) }
         .map(script)
         .joined(separator: "\n")
