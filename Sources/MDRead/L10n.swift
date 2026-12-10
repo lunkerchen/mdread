@@ -90,7 +90,7 @@ enum L10n {
         let keys = ["w_copy", "w_copied", "w_fullscreen", "w_fit", "w_close", "zoom_in", "zoom_out"]
         var dict: [String: String] = [:]
         for key in keys { dict[key] = tr(key, language: language) }
-        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: .sortedKeys),
               let json = String(data: data, encoding: .utf8) else { return "{}" }
         return json
     }

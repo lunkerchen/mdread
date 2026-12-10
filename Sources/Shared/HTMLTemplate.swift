@@ -28,15 +28,15 @@ enum HTMLTemplate {
             ? "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'nonce-\(nonce)'; style-src \(scheme): 'unsafe-inline'; img-src \(scheme): data:; font-src \(scheme): data:; media-src \(scheme):; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';\">"
             : ""
 
+        let script = { (path: String) in #"<script nonce="\#(nonce)" src="\#(base)\#(path)"></script>"# }
         let scripts = [
             "vendor/katex.min.js",
             "vendor/auto-render.min.js",
             "vendor/highlight.min.js",
-            "vendor/mermaid.min.js",
-            "web/reader.js"
+            "vendor/mermaid.min.js"
         ]
         .filter { WebAssets.exists($0) }
-        .map { #"<script nonce="\#(nonce)" src="\#(base)\#($0)"></script>"# }
+        .map(script)
         .joined(separator: "\n")
 
         let styles = [
@@ -56,6 +56,8 @@ enum HTMLTemplate {
         \(cspTag)
         <title>\(escape(title))</title>
         \(styles)
+        <!-- First, so a link clicked while the libraries load is already handled. -->
+        \(script("web/reader.js"))
         </head>
         <body>
         <article class="markdown-body" data-words="\(wordCount)" data-minutes="\(readingMinutes)">

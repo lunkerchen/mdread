@@ -285,30 +285,41 @@
 
   /* ------------------------------------------------------------------ links */
 
-  function wireLinks() {
-    document.addEventListener('click', function (event) {
-      var anchor = event.target.closest && event.target.closest('a');
-      if (!anchor) return;
-      var href = (anchor.getAttribute('href') || '').trim();
+  // Not in boot(): an unhandled click would make WebKit load the page again.
+  document.addEventListener('click', function (event) {
+    var anchor = event.target.closest && event.target.closest('a');
+    if (!anchor) return;
+    var href = (anchor.getAttribute('href') || '').trim();
 
-      if (href.charAt(0) === '#') {
-        event.preventDefault();
-        var target = document.getElementById(href.slice(1));
-        if (target) {
-          restoreY = 0;
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          post('linkClick', { kind: 'anchor', value: href.slice(1) });
-        }
-        return;
+    if (href.charAt(0) === '#') {
+      event.preventDefault();
+      var target = document.getElementById(href.slice(1));
+      if (target) {
+        jumpTo(target);
+        post('linkClick', { kind: 'anchor', value: href.slice(1) });
       }
+      return;
+    }
 
-      if (href) {
-        event.preventDefault();
-        // Resolving a relative href here would lose any leading "../".
-        var absolute = /^[a-z][a-z0-9+.-]*:/i.test(href);
-        post('linkClick', { kind: 'external', value: absolute ? anchor.href : href });
-      }
-    });
+    if (href) {
+      event.preventDefault();
+      // Resolving a relative href here would lose any leading "../".
+      var absolute = /^[a-z][a-z0-9+.-]*:/i.test(href);
+      post('linkClick', { kind: 'external', value: absolute ? anchor.href : href });
+    }
+  });
+
+  var jumpTarget = null;
+
+  // Diagrams above the target add their height late, so jump again after them.
+  function jumpTo(node) {
+    restoreY = 0; // a jump is a user move too
+    jumpTarget = node;
+    function go() {
+      if (jumpTarget === node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    go();
+    mermaidDone.then(go);
   }
 
   /* --------------------------------------------------------------- scrollspy */
@@ -380,14 +391,13 @@
   window.mdreadScrollTo = function (id) {
     var node = document.getElementById(id);
     if (!node) return false;
-    restoreY = 0; // a sidebar jump is a user move too, but sends no page event
     lockedId = id;
     clearTimeout(unlockTimer);
     unlockTimer = setTimeout(function () {
       lockedId = '';
       reportActive();
     }, 900);
-    node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    jumpTo(node);
     post('scrollSpy', id);
     return true;
   };
@@ -410,7 +420,7 @@
   // Once the user scrolls, their position wins. Other input does not count,
   // and scrollY cannot tell: it also changes while diagrams are being drawn.
   var SCROLL_KEYS = [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
-  function userScrolled() { restoreY = 0; }
+  function userScrolled() { restoreY = 0; jumpTarget = null; }
   window.addEventListener('wheel', function (event) {
     if (event.deltaY) userScrolled();
   }, { passive: true });
@@ -434,7 +444,6 @@
     wireTables();
     queueMermaid();
     darkQuery.addEventListener('change', queueMermaid);
-    wireLinks();
     window.mdreadReady();
 
     // Images and diagrams add height late, so restore now and again after both.

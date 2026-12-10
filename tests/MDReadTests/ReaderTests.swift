@@ -248,6 +248,11 @@ final class ReaderTests: XCTestCase {
 
     // MARK: - Theme
 
+    func testUnchangedTypographyIsNotAppliedAgain() {
+        // A different text makes the app re-apply it and drop every user script.
+        XCTAssertEqual(Set((1...200).map { _ in settings.typographyScript }).count, 1)
+    }
+
     func testPDFExportFollowsTheChosenTheme() async throws {
         let model = DocumentModel()
         model.open(try write("# Title\n\nText\n", to: "doc.md"))
@@ -276,6 +281,7 @@ final class ReaderTests: XCTestCase {
         }
         settings.theme = .light
         try await eventually("diagram recolored for light") { try await self.string(web, fill) == light }
+        try await Task.sleep(for: .seconds(1)) // buttons return after the drawing; extra ones would too
         let buttons = try await number(web, "document.querySelectorAll('pre.mermaid .mermaid-expand-btn').length")
         XCTAssertEqual(buttons, 1)
     }
@@ -326,6 +332,37 @@ final class ReaderTests: XCTestCase {
         try await js(web, "document.querySelectorAll('.markdown-body a')[0].click()")
         try await waitForHeading("Two", in: web)
         try await eventually("section in the other file shown") { abs(try await self.number(web, headingTop)) < 100 }
+    }
+
+    func testLinkClickedWhileThePageIsStillLoadingOpensTheFile() async throws {
+        try write("# Two\n", to: "two.md")
+        let web = try await openWindow(try write("# Home\n\n[a](two.md)\n", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        // Runs before the reader boots, like a click made while Mermaid is being parsed.
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            document.addEventListener('DOMContentLoaded', function () {
+              var link = document.querySelector('.markdown-body a');
+              if (link) link.click();
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+        try await waitForHeading("Two", in: web)
+    }
+
+    func testLinkToASectionBelowDiagramsEndsAtThatSection() async throws {
+        let diagrams = (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
+        let filler = (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        try write("# Two\n\n\(diagrams)## Target\n\n\(filler)", to: "two.md")
+        let web = try await openWindow(try write("# Home\n\n[a](two.md#target)\n", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Two", in: web)
+        try await eventually("diagrams drawn") {
+            try await self.number(web, "document.querySelectorAll('pre.mermaid .mermaid-expand-btn').length") == 12
+        }
+        try await Task.sleep(for: .seconds(2)) // the smooth scroll
+        let top = try await number(web, "document.querySelector('.markdown-body h2').getBoundingClientRect().top")
+        XCTAssertEqual(top, 0, accuracy: 100)
     }
 
     func testLinksWithSpacesAroundTheAddressStillWork() async throws {
