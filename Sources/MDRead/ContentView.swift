@@ -149,8 +149,7 @@ struct ContentView: View {
                 onActiveHeading: { activeHeading = $0 },
                 onExternalLink: { url in
                     if url.isFileURL {
-                        let file = URL(fileURLWithPath: url.path).standardizedFileURL
-                        if MarkdownFile.isDocument(file) { model.open(file) }
+                        if let file = MarkdownFile.document(at: url) { model.open(file) }
                         return
                     }
                     guard let scheme = url.scheme?.lowercased(),

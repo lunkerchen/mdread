@@ -193,8 +193,7 @@ struct MarkdownWebView: NSViewRepresentable {
             ) { value, error in
                 Log.write("dom: \(value ?? "nil") err=\(error?.localizedDescription ?? "-")")
             }
-            if let link = followedLink, link.standardizedFileURL.path == loadedPath,
-               let section = link.fragment(percentEncoded: false) {
+            if let section = followedLink.flatMap(sectionInLoadedFile) {
                 scroll(to: section, in: webView)
             }
             followedLink = nil
@@ -355,8 +354,7 @@ struct MarkdownWebView: NSViewRepresentable {
                 // Relative links are relative to the document, not to the page URL.
                 if kind == "external",
                    let url = URL(string: value, relativeTo: parent.model.url)?.absoluteURL {
-                    if url.isFileURL, url.standardizedFileURL.path == loadedPath,
-                       let section = url.fragment(percentEncoded: false), let webView {
+                    if let section = sectionInLoadedFile(url), let webView {
                         scroll(to: section, in: webView)
                         return
                     }
@@ -373,6 +371,14 @@ struct MarkdownWebView: NSViewRepresentable {
         }
 
         // MARK: Scrolling
+
+        /// The `#section` of a link, if it points into the file on screen.
+        private func sectionInLoadedFile(_ link: URL) -> String? {
+            guard let loadedPath, let file = MarkdownFile.document(at: link),
+                  file.path == URL(fileURLWithPath: loadedPath).resolvingSymlinksInPath().path
+            else { return nil }
+            return link.fragment(percentEncoded: false)
+        }
 
         func scroll(to headingID: String, in webView: WKWebView) {
             let escaped = headingID

@@ -121,8 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let path = components.queryItems?.first(where: { $0.name == "path" })?.value
                 ?? (url.path.isEmpty ? nil : url.path) {
-                let fileURL = URL(fileURLWithPath: path)
-                guard MarkdownFile.isDocument(fileURL) else { return }
+                guard let fileURL = MarkdownFile.document(at: URL(fileURLWithPath: path)) else { return }
                 PendingFile.park(fileURL)
                 NotificationCenter.default.post(name: .mdreadOpenFile, object: fileURL)
             }

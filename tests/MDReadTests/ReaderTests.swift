@@ -100,6 +100,24 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(after, 2000, accuracy: 2)
     }
 
+    func testReloadBeforeThePageCanAnswerKeepsScrollPosition() async throws {
+        let body = "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        let web = try await openWindow(try write(body, to: "long.md"))
+        try await js(web, "window.scrollTo(0, 2000)")
+        // As in a page whose script has not run yet, the app gets no position back.
+        web.configuration.userContentController.addUserScript(WKUserScript(
+            source: "Object.defineProperty(window, 'mdreadScrollY', { get: function () {}, set: function () {} });",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        for _ in 1...2 {
+            try await js(web, "(window.oldPage = 1)")
+            NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+            try await eventually("new page at the old position") {
+                let position = try await self.number(web, "window.oldPage ? -1 : window.scrollY")
+                return abs(position - 2000) < 2
+            }
+        }
+    }
+
     func testScrollingDuringAReloadWinsOverTheRestore() async throws {
         let web = try await openWindow(try write(
             "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined(), to: "long.md"))
@@ -110,7 +128,7 @@ final class ReaderTests: XCTestCase {
         let controller = web.configuration.userContentController
         controller.addUserScript(WKUserScript(source: """
             window.addEventListener('DOMContentLoaded', function () {
-              window.dispatchEvent(new Event('wheel'));
+              window.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }));
               window.scrollTo(0, 500);
               window.webkit.messageHandlers.moved.postMessage(1);
               var end = Date.now() + 500;
@@ -130,7 +148,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(after, 500, accuracy: 2)
     }
 
-    func testPressingAKeyWithoutScrollingKeepsTheRestore() async throws {
+    func testInputThatDoesNotScrollKeepsTheRestore() async throws {
         // The diagrams above the reader's position add their height late.
         let web = try await openWindow(try write(
             "# Top\n\n" + (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
@@ -144,6 +162,10 @@ final class ReaderTests: XCTestCase {
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
             window.addEventListener('DOMContentLoaded', function () {
               window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+              window.dispatchEvent(new WheelEvent('wheel', { deltaX: 40, deltaY: 0 }));
+              var button = document.body.appendChild(document.createElement('button'));
+              button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+              button.remove();
             });
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         try await reloadAndWaitForTheNewPage(web)
@@ -205,6 +227,14 @@ final class ReaderTests: XCTestCase {
             let heading = String(text.prefix { $0 != "\n" }.dropFirst(2))
             XCTAssertEqual(model.headings.first?.text, heading, name)
             XCTAssertEqual(try MarkdownFile.read(file), text, name)
+        }
+    }
+
+    func testFileWithOnlyAByteOrderMarkIsEmpty() throws {
+        for bytes: [UInt8] in [[0xFF, 0xFE], [0xFE, 0xFF]] {
+            let file = folder.appendingPathComponent("empty.md")
+            try Data(bytes).write(to: file)
+            XCTAssertEqual(try MarkdownFile.read(file), "")
         }
     }
 
@@ -313,14 +343,35 @@ final class ReaderTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let pipe = folder.appendingPathComponent("pipe.md")
         XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
-        XCTAssertTrue(MarkdownFile.isDocument(real))
-        XCTAssertTrue(MarkdownFile.isDocument(link))
-        XCTAssertFalse(MarkdownFile.isDocument(directory))
-        XCTAssertFalse(MarkdownFile.isDocument(pipe))
+        XCTAssertEqual(MarkdownFile.document(at: real), real.resolvingSymlinksInPath())
+        XCTAssertEqual(MarkdownFile.document(at: link), real.resolvingSymlinksInPath())
+        XCTAssertNil(MarkdownFile.document(at: directory))
+        XCTAssertNil(MarkdownFile.document(at: pipe))
         let disguised = folder.appendingPathComponent("disguised.md")
         try FileManager.default.createSymbolicLink(
             at: disguised, withDestinationURL: try write("echo hi", to: "run.command"))
-        XCTAssertFalse(MarkdownFile.isDocument(disguised))
+        XCTAssertNil(MarkdownFile.document(at: disguised))
+        let script = folder.appendingPathComponent("script.command")
+        try FileManager.default.createSymbolicLink(at: script, withDestinationURL: real)
+        XCTAssertNil(MarkdownFile.document(at: script))
+        XCTAssertNil(MarkdownFile.document(at: try XCTUnwrap(URL(string: "file://host\(real.path)"))))
+    }
+
+    func testRepointingAnOpenedSymlinkDoesNotSwapTheDocument() async throws {
+        try write("# Other\n", to: "secret.command")
+        try write("# Two\n", to: "two.md")
+        let link = folder.appendingPathComponent("link.md")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("two.md"))
+        let web = try await openWindow(try write("# Home\n\n[a](link.md)\n", to: "one.md"))
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Two", in: web)
+
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(
+            at: link, withDestinationURL: folder.appendingPathComponent("secret.command"))
+        try await reloadAndWaitForTheNewPage(web)
+        let heading = try await string(web, "document.querySelector('.markdown-body h1').textContent")
+        XCTAssertEqual(heading, "Two")
     }
 
     func testLinksToOtherLocalFilesOpenNothing() async throws {

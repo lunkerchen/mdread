@@ -407,13 +407,17 @@
     if (restoreY) window.scrollTo(0, restoreY);
   }
 
-  // Once the user scrolls, their position wins. Other keys and clicks do not count,
+  // Once the user scrolls, their position wins. Other input does not count,
   // and scrollY cannot tell: it also changes while diagrams are being drawn.
   var SCROLL_KEYS = [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
   function userScrolled() { restoreY = 0; }
-  window.addEventListener('wheel', userScrolled, { passive: true });
+  window.addEventListener('wheel', function (event) {
+    if (event.deltaY) userScrolled();
+  }, { passive: true });
   window.addEventListener('keydown', function (event) {
-    if (SCROLL_KEYS.indexOf(event.key) >= 0) userScrolled();
+    // Space presses a focused control instead of scrolling.
+    var presses = event.key === ' ' && event.target.closest && event.target.closest('button, summary');
+    if (SCROLL_KEYS.indexOf(event.key) >= 0 && !presses) userScrolled();
   });
   window.addEventListener('pointerdown', function (event) {
     if (event.clientX >= document.documentElement.clientWidth) userScrolled(); // scrollbar

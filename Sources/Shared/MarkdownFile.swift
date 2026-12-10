@@ -6,16 +6,23 @@ enum MarkdownFile {
     private static let extensions: Set<String> = ["md", "markdown", "mdown", "mkd", "txt"]
 
     /// Gate for paths that come from outside (URL scheme, links in a document):
-    /// only existing text documents may be opened, never apps or scripts.
-    static func isDocument(_ url: URL) -> Bool {
-        let target = url.resolvingSymlinksInPath()
-        let values = try? target.resourceValues(forKeys: [.isRegularFileKey])
-        return extensions.contains(target.pathExtension.lowercased()) && values?.isRegularFile == true
+    /// only existing local text documents may be opened, never apps or scripts.
+    /// Open the returned URL, not the given one: symlinks are resolved, so
+    /// pointing a link elsewhere later cannot swap the file that was checked.
+    static func document(at url: URL) -> URL? {
+        let file = url.resolvingSymlinksInPath()
+        guard url.isFileURL, (url.host ?? "").isEmpty,
+              [url, file].allSatisfy({ extensions.contains($0.pathExtension.lowercased()) }),
+              (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        else { return nil }
+        return URL(fileURLWithPath: file.path) // drops any #section
     }
 
     static func read(_ url: URL) throws -> String {
         let data = try Data(contentsOf: url)
         if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
+        // Foundation reads a UTF-16 file holding only its byte order mark as a character.
+        if data == Data([0xFF, 0xFE]) || data == Data([0xFE, 0xFF]) { return "" }
 
         // Big5 and GB 18030 bytes often decode as each other, so let Foundation
         // score the candidates instead of taking the first that succeeds.
