@@ -148,8 +148,18 @@ final class ReaderTests: XCTestCase {
     func testADeeplyNestedFileIsShownInTheWindow() async throws {
         let quotes = String(repeating: "> ", count: 100_000)
         let web = try await openWindow(try write("# Title\n\n\(quotes)deep\n\nend", to: "deep.md"))
-        let text = try await string(web, "document.querySelector('.markdown-body').textContent")
-        XCTAssertTrue(text.contains("deep") && text.contains("end"))
+        do {
+            try await eventually("text shown") {
+                let text = try await self.string(web, "document.querySelector('.markdown-body').textContent")
+                return text.contains("deep") && text.contains("end")
+            }
+        } catch {
+            let state = try await string(web, """
+                document.readyState + ', ' + document.querySelectorAll('blockquote').length + ' quotes, text: '
+                  + document.querySelector('.markdown-body').textContent.trim().slice(0, 80)
+                """)
+            XCTFail("\(error), page: \(state)")
+        }
     }
 
     /// Quick Look renders on a thread of its host, whose stack may be only 512 KB.
