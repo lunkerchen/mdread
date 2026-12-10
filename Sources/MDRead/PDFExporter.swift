@@ -45,6 +45,8 @@ enum PDFExporter {
         let frame = CGRect(x: 0, y: 0, width: 794, height: 1123) // A4 at 96dpi
         let webView = WKWebView(frame: frame, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
+        // The page picks its palette from `prefers-color-scheme`, which follows this.
+        webView.appearance = theme.appearance
 
         let delegate = LoadWaiter()
         webView.navigationDelegate = delegate
@@ -56,11 +58,6 @@ enum PDFExporter {
         // pin the export styling.
         try await Task.sleep(nanoseconds: 700_000_000)
 
-        if let value = theme.cssValue {
-            _ = try? await webView.evaluateJavaScript(
-                "document.documentElement.style.colorScheme = '\(value)';"
-            )
-        }
         _ = try? await webView.evaluateJavaScript("document.documentElement.classList.add('md-export');")
 
         let height = try await measuredHeight(of: webView)

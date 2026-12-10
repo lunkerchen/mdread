@@ -69,11 +69,6 @@ struct MarkdownWebView: NSViewRepresentable {
         if context.coordinator.appliedTypography != typography {
             context.coordinator.applyTypography(typography, to: webView)
         }
-
-        if context.coordinator.appliedTheme != theme {
-            context.coordinator.appliedTheme = theme
-            context.coordinator.applyTheme(theme, to: webView)
-        }
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -91,9 +86,12 @@ struct MarkdownWebView: NSViewRepresentable {
         weak var webView: WKWebView?
         var handler: AssetSchemeHandler?
         var loadedKey: String = ""
-        var appliedTheme: ThemeMode?
         var appliedTypography = ""
-        private var pendingScrollTarget: String?
+        /// The file link being followed; its `#section` is applied once that file loads.
+        private var followedLink: URL?
+        private var loadedPath: String?
+        private var committedPath: String?
+        private var restoredScroll: Double = 0
 
         init(_ parent: MarkdownWebView) {
             self.parent = parent
@@ -102,9 +100,34 @@ struct MarkdownWebView: NSViewRepresentable {
         // MARK: Loading
 
         func load(model: DocumentModel, zoom: Double) {
+            guard let webView else { return }
+
+            let key = model.renderKey
+            let isSameDocument = loadedPath == model.url?.path
+            loadedKey = key
+            loadedPath = model.url?.path
+
+            guard isSameDocument else {
+                loadPage(model: model, zoom: zoom, scroll: 0)
+                return
+            }
+            // The page on screen is still another document: nothing to ask it.
+            guard committedPath == loadedPath else {
+                loadPage(model: model, zoom: zoom, scroll: restoredScroll)
+                return
+            }
+            webView.evaluateJavaScript("window.mdreadScrollY()") { [weak self] value, _ in
+                guard let self, self.loadedKey == key else { return }
+                // No answer means the page has not started; keep what it was given.
+                let scroll = (value as? NSNumber)?.doubleValue ?? self.restoredScroll
+                self.loadPage(model: model, zoom: zoom, scroll: scroll)
+            }
+        }
+
+        private func loadPage(model: DocumentModel, zoom: Double, scroll: Double) {
             guard let webView, let handler else { return }
 
-            loadedKey = model.renderKey
+            restoredScroll = scroll
             Log.write("load key=\(model.renderKey) html=\(model.bodyHTML.count) bytes")
             let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
 
@@ -118,7 +141,7 @@ struct MarkdownWebView: NSViewRepresentable {
 
             webView.pageZoom = zoom
 
-            var request = URLRequest(url: URL(string: "\(WebAssets.scheme)://page/index.html")!)
+            var request = URLRequest(url: URL(string: "\(WebAssets.scheme)://page/index.html?y=\(scroll)")!)
             request.cachePolicy = .reloadIgnoringLocalCacheData
             webView.load(request)
         }
@@ -135,17 +158,6 @@ struct MarkdownWebView: NSViewRepresentable {
             webView.evaluateJavaScript(script)
         }
 
-        func applyTheme(_ theme: ThemeMode, to webView: WKWebView) {
-            guard let value = theme.cssValue else {
-                webView.evaluateJavaScript("document.documentElement.style.removeProperty('color-scheme');")
-                return
-            }
-            let js = """
-            document.documentElement.style.colorScheme = '\(value)';
-            """
-            webView.evaluateJavaScript(js)
-        }
-
         // MARK: Navigation
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -158,6 +170,10 @@ struct MarkdownWebView: NSViewRepresentable {
             withError error: Error
         ) {
             Log.write("didFailProvisional: \(error.localizedDescription)")
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            committedPath = loadedPath
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -177,10 +193,10 @@ struct MarkdownWebView: NSViewRepresentable {
             ) { value, error in
                 Log.write("dom: \(value ?? "nil") err=\(error?.localizedDescription ?? "-")")
             }
-            if let target = pendingScrollTarget {
-                pendingScrollTarget = nil
-                scroll(to: target, in: webView)
+            if let section = followedLink.flatMap(sectionInLoadedFile) {
+                scroll(to: section, in: webView)
             }
+            followedLink = nil
             parent.onReady()
 
             if let pdfPath = LaunchOptions.exportPDFPath {
@@ -335,7 +351,14 @@ struct MarkdownWebView: NSViewRepresentable {
                 guard let payload = message.body as? [String: Any],
                       let kind = payload["kind"] as? String,
                       let value = payload["value"] as? String else { return }
-                if kind == "external", let url = URL(string: value) {
+                // Relative links are relative to the document, not to the page URL.
+                if kind == "external",
+                   let url = URL(string: value, relativeTo: parent.model.url)?.absoluteURL {
+                    if let section = sectionInLoadedFile(url), let webView {
+                        scroll(to: section, in: webView)
+                        return
+                    }
+                    followedLink = url
                     parent.onExternalLink(url)
                 }
 
@@ -348,6 +371,14 @@ struct MarkdownWebView: NSViewRepresentable {
         }
 
         // MARK: Scrolling
+
+        /// The `#section` of a link, if it points into the file on screen.
+        private func sectionInLoadedFile(_ link: URL) -> String? {
+            guard let loadedPath, let file = MarkdownFile.document(at: link),
+                  file.path == URL(fileURLWithPath: loadedPath).resolvingSymlinksInPath().path
+            else { return nil }
+            return link.fragment(percentEncoded: false)
+        }
 
         func scroll(to headingID: String, in webView: WKWebView) {
             let escaped = headingID

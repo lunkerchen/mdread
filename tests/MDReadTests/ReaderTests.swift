@@ -1,0 +1,514 @@
+import PDFKit
+import SwiftUI
+import WebKit
+import XCTest
+@testable import MDRead
+
+/// Drives the real reader window, so each test asserts what a user would see.
+/// Needs an unlocked screen: WebKit slows hidden pages down and the waits time out.
+@MainActor
+final class ReaderTests: XCTestCase {
+
+    private var folder: URL!
+    private var suite: String!
+    private var settings: AppSettings!
+    private var window: NSWindow?
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mdread-tests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        suite = "mdread-tests-\(UUID().uuidString)"
+        settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+    }
+
+    override func tearDown() async throws {
+        window?.close()
+        window = nil
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: - Live reload
+
+    func testLiveReloadSurvivesRepeatedAtomicSaves() async throws {
+        let file = try write("# v0", to: "doc.md")
+        let model = DocumentModel()
+        model.open(file)
+        for version in 1...3 {
+            try Data("# v\(version)".utf8).write(to: file, options: .atomic)
+            try await eventually("save \(version) shown") { model.bodyHTML.contains("v\(version)") }
+        }
+    }
+
+    func testLiveReloadSurvivesDeleteThenRecreate() async throws {
+        let file = try write("# before", to: "doc.md")
+        let model = DocumentModel()
+        model.open(file)
+        try FileManager.default.removeItem(at: file)
+        try await Task.sleep(for: .milliseconds(600))
+        try write("# after", to: "doc.md")
+        try await eventually("recreated file shown") { model.bodyHTML.contains("after") }
+    }
+
+    func testAtomicSaveWhileLiveReloadIsOffDoesNotKillTheWatcher() async throws {
+        let file = try write("# v0", to: "doc.md")
+        let model = DocumentModel()
+        model.liveReload = false
+        model.open(file)
+        try Data("# v1".utf8).write(to: file, options: .atomic)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(model.bodyHTML.contains("v0"), "live reload is off")
+        model.liveReload = true
+        try Data("# v2".utf8).write(to: file, options: .atomic)
+        try await eventually("save after re-enabling shown") { model.bodyHTML.contains("v2") }
+    }
+
+    func testReloadKeepsScrollPosition() async throws {
+        let body = "# Top\n\n```mermaid\ngraph TD; A-->B; B-->C; C-->D\n```\n\n"
+            + (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        let file = try write(body, to: "long.md")
+        let web = try await openWindow(file)
+        // Near the bottom: only reachable again once the diagram has its full height.
+        try await js(web, "window.scrollTo(0, document.documentElement.scrollHeight - innerHeight - 40)")
+        let before = try await number(web, "window.scrollY")
+        XCTAssertGreaterThan(before, 1000)
+
+        try Data((body + "ADDED\n").utf8).write(to: file, options: .atomic)
+        try await eventually("new text shown") {
+            try await self.string(web, "document.body.textContent").contains("ADDED")
+        }
+        try await eventually("scroll restored") {
+            abs(try await self.number(web, "window.scrollY") - before) < 2
+        }
+    }
+
+    func testReloadDuringAReloadKeepsScrollPosition() async throws {
+        let body = "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        let web = try await openWindow(try write(body, to: "long.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        try await js(web, "window.scrollTo(0, 2000)")
+
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+        let deadline = Date().addingTimeInterval(3)
+        while !web.isLoading, Date() < deadline { try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertTrue(web.isLoading, "second reload must hit a page that is still loading")
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+
+        try await Task.sleep(for: .seconds(1))
+        let after = try await number(web, "window.scrollY")
+        XCTAssertEqual(after, 2000, accuracy: 2)
+    }
+
+    func testReloadBeforeThePageCanAnswerKeepsScrollPosition() async throws {
+        let body = "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        let web = try await openWindow(try write(body, to: "long.md"))
+        try await js(web, "window.scrollTo(0, 2000)")
+        // As in a page whose script has not run yet, the app gets no position back.
+        web.configuration.userContentController.addUserScript(WKUserScript(
+            source: "Object.defineProperty(window, 'mdreadScrollY', { get: function () {}, set: function () {} });",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        for _ in 1...2 {
+            try await js(web, "(window.oldPage = 1)")
+            NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+            try await eventually("new page at the old position") {
+                let position = try await self.number(web, "window.oldPage ? -1 : window.scrollY")
+                return abs(position - 2000) < 2
+            }
+        }
+    }
+
+    func testScrollingDuringAReloadWinsOverTheRestore() async throws {
+        let web = try await openWindow(try write(
+            "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined(), to: "long.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        try await js(web, "window.scrollTo(0, 2000)")
+
+        // Scrolls once the reader has booted, then holds the page before its load event.
+        let controller = web.configuration.userContentController
+        controller.addUserScript(WKUserScript(source: """
+            window.addEventListener('DOMContentLoaded', function () {
+              window.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }));
+              window.scrollTo(0, 500);
+              window.webkit.messageHandlers.moved.postMessage(1);
+              var end = Date.now() + 500;
+              while (Date.now() < end) {}
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let moved = expectation(description: "user moved")
+        controller.add(MessageWaiter(moved), name: "moved")
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+        await fulfillment(of: [moved], timeout: 6)
+        XCTAssertTrue(web.isLoading, "the next reload must hit a page that is still loading")
+        controller.removeAllUserScripts()
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+
+        try await Task.sleep(for: .seconds(2))
+        let after = try await number(web, "window.scrollY")
+        XCTAssertEqual(after, 500, accuracy: 2)
+    }
+
+    func testInputThatDoesNotScrollKeepsTheRestore() async throws {
+        // The diagrams above the reader's position add their height late.
+        let web = try await openWindow(try write(
+            "# Top\n\n" + (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
+                + "Last line\n", to: "long.md"))
+        let drawn = "document.querySelectorAll('pre.mermaid svg[id]').length"
+        try await eventually("diagrams drawn") { try await self.number(web, drawn) == 12 }
+        try await js(web, "window.scrollTo(0, 3000)")
+        let before = try await number(web, "window.scrollY")
+        XCTAssertEqual(before, 3000, accuracy: 2)
+
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            window.addEventListener('DOMContentLoaded', function () {
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+              window.dispatchEvent(new WheelEvent('wheel', { deltaX: 40, deltaY: 0 }));
+              var button = document.body.appendChild(document.createElement('button'));
+              button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+              button.remove();
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        try await reloadAndWaitForTheNewPage(web)
+        try await eventually("diagrams drawn again") { try await self.number(web, drawn) == 12 }
+        try await eventually("scroll restored") { abs(try await self.number(web, "window.scrollY") - before) < 2 }
+    }
+
+    func testSidebarJumpDuringAReloadWinsOverTheRestore() async throws {
+        let web = try await openWindow(try write(
+            "# Top\n\n" + (1...200).map { "Paragraph \($0)\n\n" }.joined()
+                + (1...8).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D\n```\n\n" }.joined(), to: "long.md"))
+        let drawn = "document.querySelectorAll('pre.mermaid svg[id]').length"
+        try await eventually("diagrams drawn") { try await self.number(web, drawn) == 8 }
+        try await js(web, "window.scrollTo(0, 2000)")
+
+        try await reloadAndWaitForTheNewPage(web)
+        try await js(web, "window.mdreadScrollTo(document.querySelector('.markdown-body h1').id)")
+        try await eventually("diagrams drawn again") { try await self.number(web, drawn) == 8 }
+        try await Task.sleep(for: .seconds(1))
+        let after = try await number(web, "window.scrollY")
+        XCTAssertLessThan(after, 100)
+    }
+
+    func testOpeningAnotherDocumentStartsAtTheTop() async throws {
+        let body = (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        try write("# Second\n\n" + body, to: "second.md")
+        let web = try await openWindow(try write("[next](second.md)\n\n# First\n\n" + body, to: "first.md"))
+        try await js(web, "window.scrollTo(0, 2000)")
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Second", in: web)
+        let top = try await number(web, "window.scrollY")
+        XCTAssertEqual(top, 0)
+    }
+
+    // MARK: - Encoding
+
+    func testReadsCommonNonUTF8Encodings() throws {
+        let cf: (CFStringEncodings) -> String.Encoding = {
+            String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding($0.rawValue)))
+        }
+        let chinese = "# 會議紀錄\n\n今天討論產品的開發進度，並確認下一個版本的時程。\n"
+        let simplified = "# 会议记录\n\n今天讨论产品的开发进度，并确认下一个版本的时间。\n"
+        let japanese = "# 議事録\n\nこれは日本語のテストです。ひらがなとカタカナを含みます。\n"
+        let cases: [(String, String, String.Encoding)] = [
+            ("utf8", chinese, .utf8), ("utf16-bom", chinese, .utf16),
+            ("big5", chinese, cf(.big5)), ("gb18030", simplified, cf(.GB_18030_2000)),
+            ("shiftjis", japanese, .shiftJIS), ("latin1", "# Café\n\nDéjà vu, señor.\n", .isoLatin1),
+            ("latin1-symbols", "# Copyright © 2020, 25°C, £5\n", .isoLatin1),
+            ("latin1-nbsp", "# a\u{a0}b\n", .isoLatin1),
+            ("cp1252", "# “Quote” – it’s\n", .windowsCP1252),
+            ("shiftjis-katakana", "# テスト\n", .shiftJIS), ("big5-short", "# 一\n", cf(.big5)),
+            ("gb18030-emoji", "# 会议记录 😀\n", cf(.GB_18030_2000))
+        ]
+        for (name, text, encoding) in cases {
+            let file = folder.appendingPathComponent("\(name).md")
+            try XCTUnwrap(text.data(using: encoding), name).write(to: file)
+            let model = DocumentModel()
+            model.open(file)
+            let heading = String(text.prefix { $0 != "\n" }.dropFirst(2))
+            XCTAssertEqual(model.headings.first?.text, heading, name)
+            XCTAssertEqual(try MarkdownFile.read(file), text, name)
+        }
+    }
+
+    func testFileWithOnlyAByteOrderMarkIsEmpty() throws {
+        for bytes: [UInt8] in [[0xFF, 0xFE], [0xFE, 0xFF]] {
+            let file = folder.appendingPathComponent("empty.md")
+            try Data(bytes).write(to: file)
+            XCTAssertEqual(try MarkdownFile.read(file), "")
+        }
+    }
+
+    func testUTF8ByteOrderMarkDoesNotBreakTheFirstHeading() throws {
+        let file = folder.appendingPathComponent("bom.md")
+        try (Data([0xEF, 0xBB, 0xBF]) + Data("# Title".utf8)).write(to: file)
+        let model = DocumentModel()
+        model.open(file)
+        XCTAssertEqual(model.headings.first?.text, "Title")
+    }
+
+    // MARK: - Theme
+
+    func testUnchangedTypographyIsNotAppliedAgain() {
+        // A different text makes the app re-apply it and drop every user script.
+        XCTAssertEqual(Set((1...200).map { _ in settings.typographyScript }).count, 1)
+    }
+
+    func testPDFExportFollowsTheChosenTheme() async throws {
+        let model = DocumentModel()
+        model.open(try write("# Title\n\nText\n", to: "doc.md"))
+        for (theme, isLight) in [(ThemeMode.light, true), (.dark, false)] {
+            let pdf = folder.appendingPathComponent("\(theme.rawValue).pdf")
+            try await PDFExporter.export(model: model, theme: theme, to: pdf)
+            let page = try XCTUnwrap(PDFDocument(url: pdf)?.page(at: 0))
+            let image = page.thumbnail(of: CGSize(width: 200, height: 280), for: .mediaBox)
+            let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+            let corner = try XCTUnwrap(bitmap.colorAt(x: 4, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            XCTAssertEqual(corner.brightnessComponent > 0.5, isLight, "\(theme) export background")
+        }
+    }
+
+    func testThemeSwitchRecolorsMermaidDiagrams() async throws {
+        settings.theme = .light
+        let web = try await openWindow(try write("# T\n\n```mermaid\ngraph TD; A-->B\n```\n", to: "doc.md"))
+        let fill = "getComputedStyle(document.querySelector('pre.mermaid svg .node rect')).fill"
+        try await eventually("diagram drawn") { try await self.string(web, fill).hasPrefix("rgb") }
+        let light = try await string(web, fill)
+
+        settings.theme = .dark
+        try await eventually("diagram recolored for dark") {
+            let now = try await self.string(web, fill)
+            return now.hasPrefix("rgb") && now != light
+        }
+        settings.theme = .light
+        try await eventually("diagram recolored for light") { try await self.string(web, fill) == light }
+        try await Task.sleep(for: .seconds(1)) // buttons return after the drawing; extra ones would too
+        let buttons = try await number(web, "document.querySelectorAll('pre.mermaid .mermaid-expand-btn').length")
+        XCTAssertEqual(buttons, 1)
+    }
+
+    func testThemeSwitchKeepsLineBreaksInRawHTMLDiagrams() async throws {
+        settings.theme = .light
+        let web = try await openWindow(try write(
+            "# T\n\n<pre class=\"mermaid\">graph TD; A[one<br>two]-->B</pre>\n", to: "doc.md"))
+        let label = "document.querySelector('pre.mermaid svg .node .nodeLabel').innerHTML"
+        try await eventually("diagram drawn") { try await self.string(web, label).contains("two") }
+        let before = try await string(web, label)
+        XCTAssertTrue(before.contains("<br"), before)
+        try await js(web, "(document.querySelector('pre.mermaid svg').dataset.old = 1)")
+        settings.theme = .dark
+        try await eventually("diagram redrawn") {
+            try await self.number(web, "document.querySelectorAll('pre.mermaid svg[id]:not([data-old])').length") == 1
+        }
+        let after = try await string(web, label)
+        XCTAssertEqual(after, before)
+    }
+
+    // MARK: - Links
+
+    func testRelativeMarkdownLinksOpenInTheReader() async throws {
+        let sub = folder.appendingPathComponent("sub dir")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try write("# Home\n\n[next](sub%20dir/two.md)\n", to: "one.md")
+        try write("# Two\n\n[back](../one.md)\n", to: "sub dir/two.md")
+        let web = try await openWindow(folder.appendingPathComponent("one.md"))
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Two", in: web)
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Home", in: web)
+    }
+
+    func testLinksToASectionScrollThere() async throws {
+        let filler = (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        try write("# Home\n\n[a](two.md#目標) [b](one.md#end)\n\n\(filler)## End\n\n\(filler)", to: "one.md")
+        try write("# Two\n\n\(filler)## 目標\n\n\(filler)", to: "two.md")
+        let web = try await openWindow(folder.appendingPathComponent("one.md"))
+        let headingTop = "document.querySelector('.markdown-body h2').getBoundingClientRect().top"
+
+        try await js(web, "(window.samePage = 1, document.querySelectorAll('.markdown-body a')[1].click())")
+        try await eventually("section in this file shown") { abs(try await self.number(web, headingTop)) < 100 }
+        let samePage = try await number(web, "window.samePage")
+        XCTAssertEqual(samePage, 1, "a link into the same file must not reload it")
+
+        try await js(web, "document.querySelectorAll('.markdown-body a')[0].click()")
+        try await waitForHeading("Two", in: web)
+        try await eventually("section in the other file shown") { abs(try await self.number(web, headingTop)) < 100 }
+    }
+
+    func testLinkClickedWhileThePageIsStillLoadingOpensTheFile() async throws {
+        try write("# Two\n", to: "two.md")
+        let web = try await openWindow(try write("# Home\n\n[a](two.md)\n", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        // Runs before the reader boots, like a click made while Mermaid is being parsed.
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            document.addEventListener('DOMContentLoaded', function () {
+              var link = document.querySelector('.markdown-body a');
+              if (link) link.click();
+            });
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+        try await waitForHeading("Two", in: web)
+    }
+
+    func testLinkToASectionBelowDiagramsEndsAtThatSection() async throws {
+        let diagrams = (1...12).map { "```mermaid\ngraph TD; A\($0)-->B-->C-->D-->E\n```\n\n" }.joined()
+        let filler = (1...200).map { "Paragraph \($0)\n\n" }.joined()
+        try write("# Two\n\n\(diagrams)## Target\n\n\(filler)", to: "two.md")
+        let web = try await openWindow(try write("# Home\n\n[a](two.md#target)\n", to: "one.md"))
+        try await eventually("first load finished") { !web.isLoading }
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Two", in: web)
+        try await eventually("diagrams drawn") {
+            try await self.number(web, "document.querySelectorAll('pre.mermaid .mermaid-expand-btn').length") == 12
+        }
+        try await Task.sleep(for: .seconds(2)) // the smooth scroll
+        let top = try await number(web, "document.querySelector('.markdown-body h2').getBoundingClientRect().top")
+        XCTAssertEqual(top, 0, accuracy: 100)
+    }
+
+    func testLinksWithSpacesAroundTheAddressStillWork() async throws {
+        try write("# Two\n", to: "two.md")
+        let web = try await openWindow(try write("# Home\n\n<a href=\" two.md \">x</a>\n", to: "one.md"))
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Two", in: web)
+    }
+
+    func testOnlyRegularTextFilesCountAsDocuments() throws {
+        let real = try write("# T", to: "real.md")
+        let link = folder.appendingPathComponent("link.md")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let directory = folder.appendingPathComponent("folder.md")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pipe = folder.appendingPathComponent("pipe.md")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+        XCTAssertEqual(MarkdownFile.document(at: real), real.resolvingSymlinksInPath())
+        XCTAssertEqual(MarkdownFile.document(at: link), real.resolvingSymlinksInPath())
+        XCTAssertNil(MarkdownFile.document(at: directory))
+        XCTAssertNil(MarkdownFile.document(at: pipe))
+        let disguised = folder.appendingPathComponent("disguised.md")
+        try FileManager.default.createSymbolicLink(
+            at: disguised, withDestinationURL: try write("echo hi", to: "run.command"))
+        XCTAssertNil(MarkdownFile.document(at: disguised))
+        let script = folder.appendingPathComponent("script.command")
+        try FileManager.default.createSymbolicLink(at: script, withDestinationURL: real)
+        XCTAssertNil(MarkdownFile.document(at: script))
+        XCTAssertNil(MarkdownFile.document(at: try XCTUnwrap(URL(string: "file://host\(real.path)"))))
+    }
+
+    func testRepointingAnOpenedSymlinkDoesNotSwapTheDocument() async throws {
+        try write("# Other\n", to: "secret.command")
+        try write("# Two\n", to: "two.md")
+        let link = folder.appendingPathComponent("link.md")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("two.md"))
+        let web = try await openWindow(try write("# Home\n\n[a](link.md)\n", to: "one.md"))
+        try await js(web, "document.querySelector('.markdown-body a').click()")
+        try await waitForHeading("Two", in: web)
+
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(
+            at: link, withDestinationURL: folder.appendingPathComponent("secret.command"))
+        try await reloadAndWaitForTheNewPage(web)
+        let heading = try await string(web, "document.querySelector('.markdown-body h1').textContent")
+        XCTAssertEqual(heading, "Two")
+    }
+
+    func testLinksToOtherLocalFilesOpenNothing() async throws {
+        try write("echo hi", to: "run.command")
+        try write("# Home\n\n[a](run.command) [b](missing.md) [c](.)\n", to: "one.md")
+        let web = try await openWindow(folder.appendingPathComponent("one.md"))
+        for index in 0..<3 {
+            try await js(web, "document.querySelectorAll('.markdown-body a')[\(index)].click()")
+            try await Task.sleep(for: .milliseconds(400))
+            let heading = try await string(web, "document.querySelector('.markdown-body h1').textContent")
+            XCTAssertEqual(heading, "Home")
+        }
+        XCTAssertEqual(settings.lastDocumentPath, folder.appendingPathComponent("one.md").path)
+    }
+
+    // MARK: - Helpers
+
+    @discardableResult
+    private func write(_ text: String, to name: String) throws -> URL {
+        let url = folder.appendingPathComponent(name)
+        try Data(text.utf8).write(to: url)
+        return url
+    }
+
+    /// Parks the file so only this window picks it up, not the host app's own.
+    private func openWindow(_ file: URL) async throws -> WKWebView {
+        try await Task.sleep(for: .milliseconds(700)) // host app drains PendingFile once at launch
+        PendingFile.park(file)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 1000, height: 700),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ContentView().environment(settings))
+        window.orderFront(nil)
+        self.window = window
+        var web: WKWebView?
+        try await eventually("web view created") {
+            web = window.contentView.flatMap(Self.findWebView)
+            return web != nil
+        }
+        let view = try XCTUnwrap(web)
+        try await eventually("page loaded") {
+            try await self.number(view, "document.querySelectorAll('.markdown-body h1').length") > 0
+        }
+        return view
+    }
+
+    private func reloadAndWaitForTheNewPage(_ web: WKWebView) async throws {
+        try await js(web, "(window.oldPage = 1)")
+        NotificationCenter.default.post(name: .mdreadRequestReload, object: nil)
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            let ready = "!window.oldPage && !!window.mdreadScrollY && document.readyState !== 'loading'"
+            if (try? await js(web, ready)) as? Bool == true { return }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        throw TimedOut(description: "timed out: new page")
+    }
+
+    private static func findWebView(in view: NSView) -> WKWebView? {
+        (view as? WKWebView) ?? view.subviews.lazy.compactMap(findWebView).first
+    }
+
+    private func waitForHeading(_ text: String, in web: WKWebView) async throws {
+        try await eventually("heading \(text) shown") {
+            try await self.string(web, "document.querySelector('.markdown-body h1').textContent") == text
+        }
+    }
+
+    @discardableResult
+    private func js(_ web: WKWebView, _ script: String) async throws -> Any? {
+        try await web.evaluateJavaScript("(function(){ return (\(script)) ?? null; })()")
+    }
+
+    private func string(_ web: WKWebView, _ script: String) async throws -> String {
+        (try await js(web, script)) as? String ?? ""
+    }
+
+    private func number(_ web: WKWebView, _ script: String) async throws -> Double {
+        ((try await js(web, script)) as? NSNumber)?.doubleValue ?? -1
+    }
+
+    private final class MessageWaiter: NSObject, WKScriptMessageHandler {
+        private let expectation: XCTestExpectation
+        init(_ expectation: XCTestExpectation) { self.expectation = expectation }
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            expectation.fulfill()
+        }
+    }
+
+    private struct TimedOut: Error, CustomStringConvertible { let description: String }
+
+    /// Script errors while a page is being replaced count as "not yet".
+    private func eventually(_ what: String, _ condition: () async throws -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            if (try? await condition()) == true { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw TimedOut(description: "timed out: \(what)")
+    }
+}

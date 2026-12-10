@@ -133,6 +133,7 @@ Sources/Shared/            Shared by app and extension
   MathRenderer.swift       Pre-renders KaTeX to MathML via JavaScriptCore
   HTMLTemplate.swift       Document shell, CSP nonce, asset tags
   AssetSchemeHandler.swift mdread-res:// page / vendor / local-image routes
+  MarkdownFile.swift       Reads a file, detecting its text encoding
   WebAssets.swift          Locates the bundled web assets
   Log.swift                stderr logger
 Resources/
@@ -142,6 +143,7 @@ Resources/
   vendor/                  mermaid, highlight.js, katex (+ fonts), THIRD_PARTY_NOTICES.md
 Config/                    Signing settings (Signing.xcconfig, Local.xcconfig.example)
 samples/                   Test Markdown
+tests/                     Reader tests (xcodebuild test) and the hostile sample
 scripts/smoke.sh           End-to-end smoke test
 scripts/screenshots.sh     Regenerates assets/screens
 scripts/check-i18n.py      Verifies translations are complete

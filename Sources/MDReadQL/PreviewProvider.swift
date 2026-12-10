@@ -53,7 +53,7 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
     func preparePreviewOfFile(at url: URL, completionHandler handler: @escaping (Error?) -> Void) {
         Self.trace("preparePreviewOfFile: \(url.lastPathComponent)")
 
-        let markdown = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let markdown = (try? MarkdownFile.read(url)) ?? ""
         let rendered = MarkdownRenderer.render(markdown: markdown, preRenderMath: true)
 
         if webView == nil { loadView() }
@@ -74,7 +74,7 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL
         Self.trace("providePreview: \(url.lastPathComponent)")
-        let markdown = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let markdown = (try? MarkdownFile.read(url)) ?? ""
         let rendered = MarkdownRenderer.render(markdown: markdown, preRenderMath: true)
 
         // QLIsDataBasedPreview is true, so Finder renders THIS reply and never
@@ -136,7 +136,7 @@ final class PreviewProvider: NSViewController, QLPreviewingController {
     func provideThumbnail(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL
         Self.trace("provideThumbnail: \(url.lastPathComponent)")
-        let markdown = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let markdown = (try? MarkdownFile.read(url)) ?? ""
         let title = url.deletingPathExtension().lastPathComponent
         let excerpt = Self.excerpt(from: markdown)
 

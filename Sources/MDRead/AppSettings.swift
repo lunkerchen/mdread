@@ -24,20 +24,20 @@ enum ThemeMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// `nil` leaves the page to its own `prefers-color-scheme` media query.
-    var cssValue: String? {
-        switch self {
-        case .system: return nil
-        case .light: return "light"
-        case .dark: return "dark"
-        }
-    }
-
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
         case .light: return .light
         case .dark: return .dark
+        }
+    }
+
+    /// For views outside the window; `nil` follows the system.
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
         }
     }
 }

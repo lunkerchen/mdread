@@ -7,7 +7,7 @@
   'use strict';
 
   var bridge = (window.webkit && window.webkit.messageHandlers) || {};
-  var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
   function post(name, payload) {
     var handler = bridge[name];
@@ -221,13 +221,20 @@
     });
   }
 
+  var mermaidDone = Promise.resolve();
+
+  // Renders run one after another, so quick theme switches cannot interleave.
+  function queueMermaid() {
+    mermaidDone = mermaidDone.then(renderMermaid).then(measureHeadings);
+  }
+
   function renderMermaid() {
     if (!window.mermaid) return;
     try {
       window.mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
-        theme: dark ? 'dark' : 'default',
+        theme: darkQuery.matches ? 'dark' : 'default',
         fontFamily: getComputedStyle(document.body).fontFamily,
         flowchart: { htmlLabels: true, curve: 'basis' }
       });
@@ -235,10 +242,21 @@
         document.querySelectorAll('.markdown-body pre.mermaid')
       );
       if (!nodes.length) return;
-      window.mermaid.run({ nodes: nodes, suppressErrors: true }).then(
-        function () { wireMermaidDiagrams(); },
-        function () { wireMermaidDiagrams(); }
-      );
+      nodes.forEach(function (node) {
+        if (node.mdreadSource == null) {
+          node.mdreadSource = node.cloneNode(true);
+          return;
+        }
+        // Hold the height while the drawing is replaced, or the page would jump.
+        node.style.minHeight = node.offsetHeight + 'px';
+        node.removeAttribute('data-processed');
+        node.replaceChildren.apply(node, node.mdreadSource.cloneNode(true).childNodes);
+      });
+      var finish = function () {
+        nodes.forEach(function (node) { node.style.minHeight = ''; });
+        wireMermaidDiagrams();
+      };
+      return window.mermaid.run({ nodes: nodes, suppressErrors: true }).then(finish, finish);
     } catch (error) {
       // A malformed diagram must not take the rest of the document with it.
       console.warn('mermaid failed:', error);
@@ -267,27 +285,41 @@
 
   /* ------------------------------------------------------------------ links */
 
-  function wireLinks() {
-    document.addEventListener('click', function (event) {
-      var anchor = event.target.closest && event.target.closest('a');
-      if (!anchor) return;
-      var href = anchor.getAttribute('href') || '';
+  // Not in boot(): an unhandled click would make WebKit load the page again.
+  document.addEventListener('click', function (event) {
+    var anchor = event.target.closest && event.target.closest('a');
+    if (!anchor) return;
+    var href = (anchor.getAttribute('href') || '').trim();
 
-      if (href.charAt(0) === '#') {
-        event.preventDefault();
-        var target = document.getElementById(href.slice(1));
-        if (target) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          post('linkClick', { kind: 'anchor', value: href.slice(1) });
-        }
-        return;
+    if (href.charAt(0) === '#') {
+      event.preventDefault();
+      var target = document.getElementById(href.slice(1));
+      if (target) {
+        jumpTo(target);
+        post('linkClick', { kind: 'anchor', value: href.slice(1) });
       }
+      return;
+    }
 
-      if (href) {
-        event.preventDefault();
-        post('linkClick', { kind: 'external', value: anchor.href });
-      }
-    });
+    if (href) {
+      event.preventDefault();
+      // Resolving a relative href here would lose any leading "../".
+      var absolute = /^[a-z][a-z0-9+.-]*:/i.test(href);
+      post('linkClick', { kind: 'external', value: absolute ? anchor.href : href });
+    }
+  });
+
+  var jumpTarget = null;
+
+  // Diagrams above the target add their height late, so jump again after them.
+  function jumpTo(node) {
+    restoreY = 0; // a jump is a user move too
+    jumpTarget = node;
+    function go() {
+      if (jumpTarget === node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    go();
+    mermaidDone.then(go);
   }
 
   /* --------------------------------------------------------------- scrollspy */
@@ -365,7 +397,7 @@
       lockedId = '';
       reportActive();
     }, 900);
-    node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    jumpTo(node);
     post('scrollSpy', id);
     return true;
   };
@@ -376,15 +408,54 @@
     post('ready', { headings: headings.length });
   };
 
+  /* --------------------------------------------------------- scroll restore */
+
+  // Where the reader was before a live reload, passed by the app as ?y=.
+  var restoreY = Number(new URLSearchParams(window.location.search).get('y')) || 0;
+
+  function restoreScroll() {
+    if (restoreY) window.scrollTo(0, restoreY);
+  }
+
+  // Once the user scrolls, their position wins. Other input does not count,
+  // and scrollY cannot tell: it also changes while diagrams are being drawn.
+  var SCROLL_KEYS = [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
+  function userScrolled() { restoreY = 0; jumpTarget = null; }
+  window.addEventListener('wheel', function (event) {
+    if (event.deltaY) userScrolled();
+  }, { passive: true });
+  window.addEventListener('keydown', function (event) {
+    // Space presses a focused control instead of scrolling.
+    var presses = event.key === ' ' && event.target.closest && event.target.closest('button, summary');
+    if (SCROLL_KEYS.indexOf(event.key) >= 0 && !presses) userScrolled();
+  });
+  window.addEventListener('pointerdown', function (event) {
+    if (event.clientX >= document.documentElement.clientWidth) userScrolled(); // scrollbar
+  });
+
+  // Called from Swift before a reload; a pending restore is the true position.
+  window.mdreadScrollY = function () { return restoreY || window.scrollY; };
+
   /* ------------------------------------------------------------------- boot */
 
   function boot() {
     renderMath();
     wireCodeBlocks();
     wireTables();
-    renderMermaid();
-    wireLinks();
+    queueMermaid();
+    darkQuery.addEventListener('change', queueMermaid);
     window.mdreadReady();
+
+    // Images and diagrams add height late, so restore now and again after both.
+    restoreScroll();
+    var loaded = new Promise(function (resolve) {
+      if (document.readyState === 'complete') resolve();
+      else window.addEventListener('load', resolve);
+    });
+    Promise.all([mermaidDone, loaded]).then(function () {
+      restoreScroll();
+      restoreY = 0;
+    });
   }
 
   if (document.readyState === 'loading') {

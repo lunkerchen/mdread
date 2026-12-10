@@ -121,11 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let path = components.queryItems?.first(where: { $0.name == "path" })?.value
                 ?? (url.path.isEmpty ? nil : url.path) {
-                let fileURL = URL(fileURLWithPath: path)
-                var isDirectory: ObjCBool = false
-                guard ["md", "markdown", "mdown", "mkd", "txt"].contains(fileURL.pathExtension.lowercased()),
-                      FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory),
-                      !isDirectory.boolValue else { return }
+                guard let fileURL = MarkdownFile.document(at: URL(fileURLWithPath: path)) else { return }
                 PendingFile.park(fileURL)
                 NotificationCenter.default.post(name: .mdreadOpenFile, object: fileURL)
             }

@@ -143,6 +143,7 @@ Sources/Shared/            app 與擴充共用
   MathRenderer.swift       以 JavaScriptCore 預先渲染 KaTeX 為 MathML
   HTMLTemplate.swift       文件外殼、CSP nonce、資源標籤
   AssetSchemeHandler.swift mdread-res:// 路由（頁面、vendor、本機圖片）
+  MarkdownFile.swift       讀檔並判斷文字編碼
   WebAssets.swift          定位打包進去的網頁資源
   Log.swift                stderr 記錄
 Resources/
@@ -152,6 +153,7 @@ Resources/
   vendor/                  mermaid、highlight.js、katex（含字型）與 THIRD_PARTY_NOTICES.md
 Config/                    簽署設定（Signing.xcconfig、Local.xcconfig.example）
 samples/                   測試用 Markdown
+tests/                     閱讀器測試（xcodebuild test）與惡意樣本
 scripts/smoke.sh           端對端冒煙測試
 scripts/screenshots.sh     重新產生 assets/screens 的截圖
 scripts/check-i18n.py      驗證 16 種語言的翻譯是否完整
