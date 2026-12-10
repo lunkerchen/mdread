@@ -8,15 +8,18 @@ enum MarkdownFile {
     /// Gate for paths that come from outside (URL scheme, links in a document):
     /// only existing text documents may be opened, never apps or scripts.
     static func isDocument(_ url: URL) -> Bool {
-        var isDirectory: ObjCBool = false
-        return extensions.contains(url.pathExtension.lowercased())
-            && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-            && !isDirectory.boolValue
+        let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey])
+        return extensions.contains(url.pathExtension.lowercased()) && values?.isRegularFile == true
     }
 
     static func read(_ url: URL) throws -> String {
         let data = try Data(contentsOf: url)
         if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
+
+        // CJK text has runs of high bytes. Lone ones are Western symbols (©, °, £),
+        // which Foundation would score as Shift_JIS katakana.
+        if !zip(data, data.dropFirst()).contains(where: { $0 >= 0x80 && $1 >= 0x80 }),
+           let western = String(data: data, encoding: .windowsCP1252) { return western }
 
         // Big5 and GB 18030 bytes often decode as each other, so let Foundation
         // score the candidates instead of taking the first that succeeds.

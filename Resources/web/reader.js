@@ -244,13 +244,13 @@
       if (!nodes.length) return;
       nodes.forEach(function (node) {
         if (node.mdreadSource == null) {
-          node.mdreadSource = node.textContent;
+          node.mdreadSource = node.cloneNode(true);
           return;
         }
         // Hold the height while the drawing is replaced, or the page would jump.
         node.style.minHeight = node.offsetHeight + 'px';
         node.removeAttribute('data-processed');
-        node.textContent = node.mdreadSource;
+        node.replaceChildren.apply(node, node.mdreadSource.cloneNode(true).childNodes);
       });
       var finish = function () {
         nodes.forEach(function (node) { node.style.minHeight = ''; });
@@ -289,7 +289,7 @@
     document.addEventListener('click', function (event) {
       var anchor = event.target.closest && event.target.closest('a');
       if (!anchor) return;
-      var href = anchor.getAttribute('href') || '';
+      var href = (anchor.getAttribute('href') || '').trim();
 
       if (href.charAt(0) === '#') {
         event.preventDefault();
@@ -379,6 +379,7 @@
   window.mdreadScrollTo = function (id) {
     var node = document.getElementById(id);
     if (!node) return false;
+    restoreY = 0; // a sidebar jump is a user move too, but sends no page event
     lockedId = id;
     clearTimeout(unlockTimer);
     unlockTimer = setTimeout(function () {

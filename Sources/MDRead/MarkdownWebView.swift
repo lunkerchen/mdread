@@ -87,8 +87,10 @@ struct MarkdownWebView: NSViewRepresentable {
         var handler: AssetSchemeHandler?
         var loadedKey: String = ""
         var appliedTypography = ""
-        private var pendingScrollTarget: String?
+        /// The file link being followed; its `#section` is applied once that file loads.
+        private var followedLink: URL?
         private var loadedPath: String?
+        private var committedPath: String?
         private var restoredScroll: Double = 0
 
         init(_ parent: MarkdownWebView) {
@@ -109,14 +111,16 @@ struct MarkdownWebView: NSViewRepresentable {
                 loadPage(model: model, zoom: zoom, scroll: 0)
                 return
             }
-            // A page still loading has not scrolled yet; keep what it was given.
-            guard !webView.isLoading else {
+            // The page on screen is still another document: nothing to ask it.
+            guard committedPath == loadedPath else {
                 loadPage(model: model, zoom: zoom, scroll: restoredScroll)
                 return
             }
             webView.evaluateJavaScript("window.mdreadScrollY()") { [weak self] value, _ in
                 guard let self, self.loadedKey == key else { return }
-                self.loadPage(model: model, zoom: zoom, scroll: (value as? NSNumber)?.doubleValue ?? 0)
+                // No answer means the page has not started; keep what it was given.
+                let scroll = (value as? NSNumber)?.doubleValue ?? self.restoredScroll
+                self.loadPage(model: model, zoom: zoom, scroll: scroll)
             }
         }
 
@@ -168,6 +172,10 @@ struct MarkdownWebView: NSViewRepresentable {
             Log.write("didFailProvisional: \(error.localizedDescription)")
         }
 
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            committedPath = loadedPath
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             Log.write("didFinish; bounds=\(webView.bounds)")
             if !appliedTypography.isEmpty { webView.evaluateJavaScript(appliedTypography) }
@@ -185,10 +193,11 @@ struct MarkdownWebView: NSViewRepresentable {
             ) { value, error in
                 Log.write("dom: \(value ?? "nil") err=\(error?.localizedDescription ?? "-")")
             }
-            if let target = pendingScrollTarget {
-                pendingScrollTarget = nil
-                scroll(to: target, in: webView)
+            if let link = followedLink, link.standardizedFileURL.path == loadedPath,
+               let section = link.fragment(percentEncoded: false) {
+                scroll(to: section, in: webView)
             }
+            followedLink = nil
             parent.onReady()
 
             if let pdfPath = LaunchOptions.exportPDFPath {
@@ -346,6 +355,12 @@ struct MarkdownWebView: NSViewRepresentable {
                 // Relative links are relative to the document, not to the page URL.
                 if kind == "external",
                    let url = URL(string: value, relativeTo: parent.model.url)?.absoluteURL {
+                    if url.isFileURL, url.standardizedFileURL.path == loadedPath,
+                       let section = url.fragment(percentEncoded: false), let webView {
+                        scroll(to: section, in: webView)
+                        return
+                    }
+                    followedLink = url
                     parent.onExternalLink(url)
                 }
 
