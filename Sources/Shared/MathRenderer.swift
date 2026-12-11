@@ -99,10 +99,11 @@ enum MathSubstituter {
         #"(?<!\#u{169C})\$\$((?:[^$\#u{169C}]|\#u{169C}[\s\S]|\$(?!\$))+?)\$\$"# + "|" +
         #"(?<![\#u{169C}$])\$(?!\$)((?:[^$\n\#u{169C}]|\#u{169C}.)+?)\$(?!\$)"#)
 
-    static func markEscapes(_ markdown: String) -> String {
-        // A file that already holds the mark keeps the old behaviour rather than lose it.
+    /// Nil when nothing is marked; then the mark is ordinary text and must stay.
+    static func markEscapes(_ markdown: String) -> String? {
+        // shortcut: a file that already holds the mark loses its formulas' backslashes as before.
         guard markdown.utf8.contains(UInt8(ascii: "$")),
-              !markdown.unicodeScalars.contains("\u{169C}") else { return markdown }
+              !markdown.unicodeScalars.contains("\u{169C}") else { return nil }
         return markdown.replacingOccurrences(
             of: backslashEscape, with: escapeMark + "$0", options: .regularExpression)
     }
@@ -113,8 +114,7 @@ enum MathSubstituter {
 
     /// Runs on the finished body, where `<` and `>` come only from tags.
     static func restoreEscapes(in html: String) -> String {
-        guard html.unicodeScalars.contains("\u{169C}") else { return html }
-        return mapSpans(html, inBody, span: { match, ns in
+        mapSpans(html, inBody, span: { match, ns in
             unmark(ns.substring(with: match.range), keepingBackslashes: true)
         }, gap: { gap in
             // A span of its own, so auto-render does not pair an escaped dollar.
@@ -123,10 +123,11 @@ enum MathSubstituter {
     }
 
     /// Quick Look: replaces the formulas of one text node with MathML and escapes the rest.
-    static func substitute(_ raw: String) -> String {
+    static func substitute(_ raw: String, marked: Bool) -> String {
         mapSpans(raw, inText, span: { match, ns in
             let group = match.range(at: 1).location != NSNotFound ? 1 : 2
-            let latex = unmark(ns.substring(with: match.range(at: group)), keepingBackslashes: true)
+            let tex = ns.substring(with: match.range(at: group))
+            let latex = marked ? unmark(tex, keepingBackslashes: true) : tex
             // KaTeX refused it: keep the source visible rather than dropping it.
             return MathRenderer.shared.mathML(for: latex, display: group == 1)
                 ?? escape(ns.substring(with: match.range))

@@ -26,6 +26,9 @@ struct MarkdownRenderer {
     /// through for a JavaScript renderer. Used by the Quick Look extension.
     var preRenderMath = false
 
+    /// Whether the source carries `MathSubstituter.escapeMark`s to resolve.
+    private var isMarked = false
+    private var inTable = false
     private var usedSlugs: [String: Int] = [:]
     private var collected: [Section] = []
 
@@ -33,7 +36,9 @@ struct MarkdownRenderer {
         var renderer = MarkdownRenderer()
         renderer.preRenderMath = preRenderMath
         let marked = MathSubstituter.markEscapes(markdown)
-        let body = MathSubstituter.restoreEscapes(in: renderer.renderChildren(of: Document(parsing: marked)))
+        renderer.isMarked = marked != nil
+        var body = renderer.renderChildren(of: Document(parsing: marked ?? markdown))
+        if renderer.isMarked { body = MathSubstituter.restoreEscapes(in: body) }
 
         let words = countWords(in: markdown)
         return Result(
@@ -66,9 +71,9 @@ struct MarkdownRenderer {
         case let code as CodeBlock:
             return renderCodeBlock(code)
         case let html as HTMLBlock:
-            return MathSubstituter.unmark(html.rawHTML) + "\n"
+            return unmark(html.rawHTML) + "\n"
         case let inlineHTML as InlineHTML:
-            return MathSubstituter.unmark(inlineHTML.rawHTML)
+            return unmark(inlineHTML.rawHTML)
         case let list as UnorderedList:
             return "<ul>\n\(renderChildren(of: list))</ul>\n"
         case let list as OrderedList:
@@ -82,9 +87,13 @@ struct MarkdownRenderer {
         case is ThematicBreak:
             return "<hr>\n"
         case let text as Text:
+            // The table already turned `\|` into a cell's `|`, so it is no escape any more.
+            let string = isMarked && inTable
+                ? text.string.replacingOccurrences(of: MathSubstituter.escapeMark + "|", with: "|")
+                : text.string
             return preRenderMath
-                ? MathSubstituter.substitute(text.string)
-                : MathSubstituter.escape(text.string)
+                ? MathSubstituter.substitute(string, marked: isMarked)
+                : MathSubstituter.escape(string)
         case let emphasis as Emphasis:
             return "<em>\(renderChildren(of: emphasis))</em>"
         case let strong as Strong:
@@ -110,7 +119,7 @@ struct MarkdownRenderer {
 
     private mutating func renderHeading(_ heading: Markdown.Heading) -> String {
         let level = min(max(heading.level, 1), 6)
-        let plain = MathSubstituter.unmark(heading.plainText).trimmingCharacters(in: .whitespacesAndNewlines)
+        let plain = unmark(heading.plainText).trimmingCharacters(in: .whitespacesAndNewlines)
         let id = uniqueSlug(for: plain)
         collected.append(.init(id: id, level: level, text: plain))
         return "<h\(level) id=\"\(id)\">\(renderChildren(of: heading))</h\(level)>\n"
@@ -118,7 +127,7 @@ struct MarkdownRenderer {
 
     /// Whole-paragraph `$$…$$`. Returns nil when the paragraph is ordinary text.
     private func displayMathBlock(_ paragraph: Paragraph) -> String? {
-        let raw = MathSubstituter.unmark(paragraph.plainText, keepingBackslashes: true)
+        let raw = unmark(paragraph.plainText, keepingBackslashes: true)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard raw.hasPrefix("$$"), raw.hasSuffix("$$"), raw.count > 4 else { return nil }
 
@@ -163,6 +172,8 @@ struct MarkdownRenderer {
     }
 
     private mutating func renderTable(_ table: Table) -> String {
+        inTable = true
+        defer { inTable = false }
         var html = "<div class=\"table-wrapper\"><table>\n"
 
         let headCells = Array(table.head.children)
@@ -188,8 +199,7 @@ struct MarkdownRenderer {
         }
 
         html += "</table></div>\n"
-        // The table already turned `\|` into a cell's `|`, so it is no escape any more.
-        return html.replacingOccurrences(of: MathSubstituter.escapeMark + "|", with: "|")
+        return html
     }
 
     // MARK: - Inlines
@@ -225,7 +235,11 @@ struct MarkdownRenderer {
 
     /// For everything but text: code, attributes and the like never hold a formula.
     private func escape(_ string: String) -> String {
-        MathSubstituter.escape(MathSubstituter.unmark(string))
+        MathSubstituter.escape(unmark(string))
+    }
+
+    private func unmark(_ string: String, keepingBackslashes: Bool = false) -> String {
+        isMarked ? MathSubstituter.unmark(string, keepingBackslashes: keepingBackslashes) : string
     }
 
     private static func countWords(in markdown: String) -> Int {

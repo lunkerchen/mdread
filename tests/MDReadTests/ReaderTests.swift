@@ -622,6 +622,22 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(rendered.headings.map(\.text), ["A_b $x$"])
     }
 
+    func testTextThatHoldsTheEscapeMarkKeepsIt() {
+        let source = "# \u{169C}\n\n\u{169C} $a\u{169C}$ `\u{169C}` <b>\u{169C}</b> \\*"
+        for preRender in [false, true] {
+            let html = MarkdownRenderer.render(markdown: source, preRenderMath: preRender).html
+            XCTAssertEqual(html.components(separatedBy: "\u{169C}").count, 6, html)
+            XCTAssertFalse(html.contains("\\"), html)
+        }
+    }
+
+    func testAnEscapedPipeInATableIsAPipeInBothRenderers() {
+        let source = "| a |\n|---|\n| $P(A\\|B)$ |"
+        XCTAssertTrue(MarkdownRenderer.render(markdown: source).html.contains("$P(A|B)$"))
+        let preview = MarkdownRenderer.render(markdown: source, preRenderMath: true).html
+        XCTAssertTrue(preview.contains(">P(A|B)</annotation>"), preview)
+    }
+
     func testEscapedDollarsAreNotMath() async throws {
         let source = "# T\n\ncosts \\$5 and \\$6, 1 \\< 2, $a\\,b$"
         let preview = MarkdownRenderer.render(markdown: source, preRenderMath: true).html
