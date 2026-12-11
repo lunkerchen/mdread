@@ -39,6 +39,15 @@
   --table-stripe: #f7f8fa;
   --table-hover: #f1f2f6;
   --mark: #fff3c4;
+  --hl-keyword: #5b4fe0;
+  --hl-string: #1a7f37;
+  --hl-number: #a0520a;
+  --hl-comment: #6b6f7c;
+  --hl-title: #0b62b8;
+  --hl-type: #a6267a;
+  --hl-attr: #0a6b75;
+  --hl-regexp: #b42318;
+  --hl-meta: #7a5c00;
   --shadow-1: 0 1px 2px rgba(16, 18, 27, 0.06), 0 1px 3px rgba(16, 18, 27, 0.04);
   --shadow-2: 0 12px 32px rgba(16, 18, 27, 0.14);
 }
@@ -64,6 +73,15 @@
     --table-stripe: #14161c;
     --table-hover: #1a1d26;
     --mark: #4a3f10;
+    --hl-keyword: #a99bff;
+    --hl-string: #7ee0a1;
+    --hl-number: #f0b46c;
+    --hl-comment: #8b90a0;
+    --hl-title: #7cc4ff;
+    --hl-type: #f28bd0;
+    --hl-attr: #5fd4d4;
+    --hl-regexp: #ff8a80;
+    --hl-meta: #d6b56b;
     --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow-2: 0 16px 40px rgba(0, 0, 0, 0.55);
   }
@@ -310,6 +328,96 @@ body {
   font-size: 0.855em;
   white-space: pre;
   color: var(--text);
+}
+
+/* ---------- syntax colours (highlight.js classes) ---------- */
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-section,
+.hljs-name,
+.hljs-variable.language_ {
+  color: var(--hl-keyword);
+}
+
+.hljs-string,
+.hljs-template-tag,
+.hljs-addition {
+  color: var(--hl-string);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--hl-number);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-link {
+  color: var(--hl-title);
+}
+
+.hljs-type,
+.hljs-built_in,
+.hljs-title.class_,
+.hljs-class .hljs-title {
+  color: var(--hl-type);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--hl-attr);
+}
+
+.hljs-regexp,
+.hljs-char.escape_,
+.hljs-deletion {
+  color: var(--hl-regexp);
+}
+
+.hljs-meta,
+.hljs-meta .hljs-keyword,
+.hljs-meta .hljs-string {
+  color: var(--hl-meta);
+}
+
+.hljs-addition {
+  background: color-mix(in srgb, var(--hl-string) 12%, transparent);
+}
+
+.hljs-deletion {
+  background: color-mix(in srgb, var(--hl-regexp) 12%, transparent);
+}
+
+.hljs-subst,
+.hljs-operator,
+.hljs-punctuation {
+  color: inherit;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 660;
 }
 
 .code-copy-btn {

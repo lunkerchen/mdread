@@ -549,6 +549,130 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(settings.lastDocumentPath, folder.appendingPathComponent("one.md").path)
     }
 
+    // MARK: - Math and code
+
+    func testMathKeepsItsBackslashes() async throws {
+        let cases = [
+            (#"\int e^{-x^2}\,dx,\; 2^{\,n}"#, true),
+            (##"\{x\}\!\_y \* \% \# 5\$"##, true),
+            (#"\|x\|"#, true),
+            ("a \\\\\nb\\,c", true),
+            (#"a\,b"#, false),
+            (#"\{x\_y\*z\} \\ w"#, false)
+        ]
+        for (tex, display) in cases {
+            let fence = display ? "$$" : "$"
+            let source = display ? "\(fence)\n\(tex)\n\(fence)" : "see \(fence)\(tex)\(fence) here"
+            XCTAssertTrue(MarkdownRenderer.render(markdown: source).html.contains(tex), tex)
+            // Quick Look joins the lines of a formula with spaces.
+            let preview = MarkdownRenderer.render(markdown: source, preRenderMath: true).html
+            let shown = tex.replacingOccurrences(of: "\n", with: " ")
+            XCTAssertTrue(preview.contains("\(shown)</annotation>"), "\(tex) in \(preview)")
+        }
+
+        let web = try await openWindow(try write("# T $h\\,i$\n\n$$\na \\\\\nb\\,c\n$$\n\n$\\{x\\}$", to: "math.md"))
+        try await eventually("math drawn") {
+            try await self.string(web, """
+                [...document.querySelectorAll('.markdown-body annotation')].map(a => a.textContent.trim()).join('|')
+                """) == "h\\,i|a \\\\\nb\\,c|\\{x\\}"
+        }
+    }
+
+    func testEscapesOutsideMathAreUntouched() async throws {
+        let source = #"""
+        # A\_b $x$
+
+        \*no\* 1 \< 2 \\ [a\]](x\_y.md "t\*") ![i\*](p\_q.png) `$a\,b$` <b title="\*">\*</b>
+
+        a*\*b* $5 **b** \* $6, [l](u) $7
+
+        ```c\+\+
+        $x\,y$ \*
+        ```
+
+            $x\,y$ \*
+
+        <p>\* $</p>
+
+        | a | b |
+        |---|---|
+        | $P(A\|B)$ | `a\|b\,c` |
+        """#
+        let body = #"""
+        <p>*no* 1 &lt; 2 \ <a href="x_y.md" title="t*">a]</a> <img src="p_q.png" alt="i*"> <code>$a\,b$</code> <b title="\*">*</b></p>
+        <p>a**b* $5 <strong>b</strong> * $6, <a href="u">l</a> $7</p>
+        <pre><code class="language-c++">$x\,y$ \*
+        </code></pre>
+        <pre><code>$x\,y$ \*
+        </code></pre>
+        <p>\* $</p>
+
+        <div class="table-wrapper"><table>
+        <thead>
+        <tr><th>a</th><th>b</th></tr>
+        </thead>
+        <tbody>
+        <tr><td>$P(A|B)$</td><td><code>a|b\,c</code></td></tr>
+        </tbody>
+        </table></div>
+
+        """#
+        let rendered = MarkdownRenderer.render(markdown: source)
+        XCTAssertEqual(rendered.html, "<h1 id=\"a-b-x\">A_b $x$</h1>\n" + body)
+        XCTAssertEqual(rendered.headings.map(\.text), ["A_b $x$"])
+    }
+
+    func testTextThatHoldsTheEscapeMarkKeepsIt() {
+        let source = "# \u{169C}\n\n\u{169C} $a\u{169C}$ `\u{169C}` <b>\u{169C}</b> \\*"
+        for preRender in [false, true] {
+            let html = MarkdownRenderer.render(markdown: source, preRenderMath: preRender).html
+            XCTAssertEqual(html.components(separatedBy: "\u{169C}").count, 6, html)
+            XCTAssertFalse(html.contains("\\"), html)
+        }
+    }
+
+    func testAnEscapedPipeInATableIsAPipeInBothRenderers() {
+        let source = "| a |\n|---|\n| $P(A\\|B)$ |"
+        XCTAssertTrue(MarkdownRenderer.render(markdown: source).html.contains("$P(A|B)$"))
+        let preview = MarkdownRenderer.render(markdown: source, preRenderMath: true).html
+        XCTAssertTrue(preview.contains(">P(A|B)</annotation>"), preview)
+    }
+
+    func testEscapedDollarsAreNotMath() async throws {
+        let source = "# T\n\ncosts \\$5 and \\$6, 1 \\< 2, $a\\,b$"
+        let preview = MarkdownRenderer.render(markdown: source, preRenderMath: true).html
+        XCTAssertEqual(preview.components(separatedBy: "<math").count, 2, preview)
+        XCTAssertTrue(preview.contains("1 &lt; 2"), preview)
+        XCTAssertEqual(
+            MarkdownRenderer.render(markdown: "1 \\< 2", preRenderMath: true).html, "<p>1 &lt; 2</p>\n")
+
+        let web = try await openWindow(try write(source, to: "price.md"))
+        try await eventually("only the formula drawn") {
+            try await self.string(web, """
+                [...document.querySelectorAll('.markdown-body annotation')].map(a => a.textContent).join('|')
+                """) == "a\\,b"
+        }
+        let text = try await string(web, "document.querySelector('.markdown-body p').textContent")
+        XCTAssertTrue(text.hasPrefix("costs $5 and $6, 1 < 2, "), text)
+    }
+
+    func testCodeIsColored() async throws {
+        let web = try await openWindow(try write(
+            "# T\n\n```swift\nlet a = \"b\" // c\n```\n\n```\nif the price is 5 then go\n```", to: "code.md"))
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            web.appearance = NSAppearance(named: appearance)
+            try await eventually("keyword, string, comment and text differ in \(appearance.rawValue)") {
+                try await self.number(web, """
+                    new Set(['.hljs-keyword', '.hljs-string', '.hljs-comment', 'pre code']
+                      .map(s => getComputedStyle(document.querySelector('.markdown-body ' + s)).color)).size
+                    """) == 4
+            }
+        }
+        // A fence without a language is plain text, not a guess.
+        let guessed = try await number(web, "document.querySelectorAll('.markdown-body pre')[1].querySelectorAll('[class^=hljs-]').length")
+        XCTAssertEqual(guessed, 0)
+    }
+
     // MARK: - Helpers
 
     @discardableResult
