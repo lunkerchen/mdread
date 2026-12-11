@@ -32,8 +32,8 @@ struct MarkdownRenderer {
     static func render(markdown: String, preRenderMath: Bool = false) -> Result {
         var renderer = MarkdownRenderer()
         renderer.preRenderMath = preRenderMath
-        let document = Document(parsing: markdown)
-        let body = renderer.renderChildren(of: document)
+        let marked = MathSubstituter.markEscapes(markdown)
+        let body = MathSubstituter.restoreEscapes(in: renderer.renderChildren(of: Document(parsing: marked)))
 
         let words = countWords(in: markdown)
         return Result(
@@ -66,9 +66,9 @@ struct MarkdownRenderer {
         case let code as CodeBlock:
             return renderCodeBlock(code)
         case let html as HTMLBlock:
-            return html.rawHTML + "\n"
+            return MathSubstituter.unmark(html.rawHTML) + "\n"
         case let inlineHTML as InlineHTML:
-            return inlineHTML.rawHTML
+            return MathSubstituter.unmark(inlineHTML.rawHTML)
         case let list as UnorderedList:
             return "<ul>\n\(renderChildren(of: list))</ul>\n"
         case let list as OrderedList:
@@ -84,7 +84,7 @@ struct MarkdownRenderer {
         case let text as Text:
             return preRenderMath
                 ? MathSubstituter.substitute(text.string)
-                : escape(text.string)
+                : MathSubstituter.escape(text.string)
         case let emphasis as Emphasis:
             return "<em>\(renderChildren(of: emphasis))</em>"
         case let strong as Strong:
@@ -110,7 +110,7 @@ struct MarkdownRenderer {
 
     private mutating func renderHeading(_ heading: Markdown.Heading) -> String {
         let level = min(max(heading.level, 1), 6)
-        let plain = heading.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let plain = MathSubstituter.unmark(heading.plainText).trimmingCharacters(in: .whitespacesAndNewlines)
         let id = uniqueSlug(for: plain)
         collected.append(.init(id: id, level: level, text: plain))
         return "<h\(level) id=\"\(id)\">\(renderChildren(of: heading))</h\(level)>\n"
@@ -118,7 +118,8 @@ struct MarkdownRenderer {
 
     /// Whole-paragraph `$$…$$`. Returns nil when the paragraph is ordinary text.
     private func displayMathBlock(_ paragraph: Paragraph) -> String? {
-        let raw = paragraph.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = MathSubstituter.unmark(paragraph.plainText, keepingBackslashes: true)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard raw.hasPrefix("$$"), raw.hasSuffix("$$"), raw.count > 4 else { return nil }
 
         var latex = String(raw.dropFirst(2).dropLast(2))
@@ -187,7 +188,8 @@ struct MarkdownRenderer {
         }
 
         html += "</table></div>\n"
-        return html
+        // The table already turned `\|` into a cell's `|`, so it is no escape any more.
+        return html.replacingOccurrences(of: MathSubstituter.escapeMark + "|", with: "|")
     }
 
     // MARK: - Inlines
@@ -221,13 +223,9 @@ struct MarkdownRenderer {
         return seen == 0 ? base : "\(base)-\(seen)"
     }
 
+    /// For everything but text: code, attributes and the like never hold a formula.
     private func escape(_ string: String) -> String {
-        var out = string
-        out = out.replacingOccurrences(of: "&", with: "&amp;")
-        out = out.replacingOccurrences(of: "<", with: "&lt;")
-        out = out.replacingOccurrences(of: ">", with: "&gt;")
-        out = out.replacingOccurrences(of: "\"", with: "&quot;")
-        return out
+        MathSubstituter.escape(MathSubstituter.unmark(string))
     }
 
     private static func countWords(in markdown: String) -> Int {

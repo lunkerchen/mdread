@@ -75,66 +75,79 @@ final class MathRenderer {
     }
 }
 
-/// Finds math spans in raw Markdown text and swaps them for MathML, escaping
-/// everything in between.
+/// Finds math spans in Markdown text and keeps the TeX in them as written.
+///
+/// cmark removes the backslash of an escape such as `\,` or `\{` before the
+/// renderer sees the text, so `markEscapes` puts `escapeMark` in front of every
+/// backslash escape first. Inside a formula the mark becomes a backslash again;
+/// everywhere else it is dropped, which leaves the usual Markdown escapes.
 enum MathSubstituter {
 
-    private static let displayPattern = try! NSRegularExpression(
-        pattern: #"\$\$([\s\S]+?)\$\$"#,
-        options: []
-    )
+    /// OGHAM REVERSED FEATHER MARK: punctuation to cmark, like the backslash it
+    /// precedes, so emphasis rules see the same characters as without it.
+    static let escapeMark = "\u{169C}"
 
-    private static let inlinePattern = try! NSRegularExpression(
-        pattern: #"(?<![\\$])\$(?!\$)([^$\n]+?)\$(?!\$)"#,
-        options: []
-    )
+    private static let backslashEscape = #"\\[!-/:-@\[-`{-~]"#
 
-    static func substitute(_ raw: String) -> String {
-        // Display math first so `$$…$$` is not eaten by the inline rule.
-        let afterDisplay = replace(in: raw, pattern: displayPattern, display: true)
-        return replace(in: afterDisplay, pattern: inlinePattern, display: false)
+    // The same pairing as KaTeX auto-render in reader.js, within one run of text.
+    // shortcut: no brace counting, so `$\text{$x$}$` keeps only part; count if it shows up.
+    private static let inBody = try! NSRegularExpression(pattern:
+        #"(?<!\#u{169C})\$\$(?:[^$<>\#u{169C}]++|\#u{169C}[^<>]|\$(?!\$))++\$\$"# + "|" +
+        #"(?<!\#u{169C})\$(?:[^$<>\#u{169C}]++|\#u{169C}[^<>])++\$"#)
+
+    private static let inText = try! NSRegularExpression(pattern:
+        #"(?<!\#u{169C})\$\$((?:[^$\#u{169C}]|\#u{169C}[\s\S]|\$(?!\$))+?)\$\$"# + "|" +
+        #"(?<![\#u{169C}$])\$(?!\$)((?:[^$\n\#u{169C}]|\#u{169C}.)+?)\$(?!\$)"#)
+
+    static func markEscapes(_ markdown: String) -> String {
+        // A file that already holds the mark keeps the old behaviour rather than lose it.
+        guard markdown.utf8.contains(UInt8(ascii: "$")),
+              !markdown.unicodeScalars.contains("\u{169C}") else { return markdown }
+        return markdown.replacingOccurrences(
+            of: backslashEscape, with: escapeMark + "$0", options: .regularExpression)
     }
 
-    private static func replace(
-        in text: String,
-        pattern: NSRegularExpression,
-        display: Bool
+    static func unmark(_ string: String, keepingBackslashes: Bool = false) -> String {
+        string.replacingOccurrences(of: escapeMark, with: keepingBackslashes ? "\\" : "")
+    }
+
+    /// Runs on the finished body, where `<` and `>` come only from tags.
+    static func restoreEscapes(in html: String) -> String {
+        guard html.unicodeScalars.contains("\u{169C}") else { return html }
+        return mapSpans(html, inBody, span: { match, ns in
+            unmark(ns.substring(with: match.range), keepingBackslashes: true)
+        }, gap: { gap in
+            // A span of its own, so auto-render does not pair an escaped dollar.
+            unmark(gap.replacingOccurrences(of: escapeMark + "$", with: "<span>$</span>"))
+        })
+    }
+
+    /// Quick Look: replaces the formulas of one text node with MathML and escapes the rest.
+    static func substitute(_ raw: String) -> String {
+        mapSpans(raw, inText, span: { match, ns in
+            let group = match.range(at: 1).location != NSNotFound ? 1 : 2
+            let latex = unmark(ns.substring(with: match.range(at: group)), keepingBackslashes: true)
+            // KaTeX refused it: keep the source visible rather than dropping it.
+            return MathRenderer.shared.mathML(for: latex, display: group == 1)
+                ?? escape(ns.substring(with: match.range))
+        }, gap: escape)
+    }
+
+    private static func mapSpans(
+        _ text: String,
+        _ pattern: NSRegularExpression,
+        span: (NSTextCheckingResult, NSString) -> String,
+        gap: (String) -> String
     ) -> String {
         let ns = text as NSString
-        let matches = pattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        guard !matches.isEmpty else { return text }
-
         var output = ""
         var cursor = 0
-
-        for match in matches {
-            // Anything before the match is literal text and needs escaping.
-            if match.range.location > cursor {
-                let gap = ns.substring(with: NSRange(
-                    location: cursor,
-                    length: match.range.location - cursor
-                ))
-                output += escape(gap)
-            }
-
-            let latex = ns.substring(with: match.range(at: 1))
-            if let mathml = MathRenderer.shared.mathML(for: latex, display: display) {
-                output += mathml
-            } else {
-                // KaTeX refused it — keep the source visible rather than dropping it.
-                output += escape(ns.substring(with: match.range))
-            }
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            output += gap(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor)))
+            output += span(match, ns)
             cursor = match.range.location + match.range.length
         }
-
-        if cursor < ns.length {
-            output += escape(ns.substring(with: NSRange(
-                location: cursor,
-                length: ns.length - cursor
-            )))
-        }
-
-        return output
+        return output + gap(ns.substring(from: cursor))
     }
 
     static func escape(_ string: String) -> String {

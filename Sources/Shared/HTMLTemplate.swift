@@ -72,7 +72,11 @@ enum HTMLTemplate {
         <script nonce="\(nonce)">
         document.addEventListener('DOMContentLoaded', function () {
           if (window.hljs) {
-            try { window.hljs.highlightAll(); } catch (e) { console.warn(e); }
+            // Only fences that name a language: a guess colours plain text at random.
+            try {
+              window.hljs.configure({ cssSelector: 'pre code[class*="language-"]' });
+              window.hljs.highlightAll();
+            } catch (e) { console.warn(e); }
           }
         });
         </script>
