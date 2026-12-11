@@ -122,10 +122,60 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(model.headings.map(\.text), ["First"], "a failed reload keeps the text on screen")
     }
 
-    func testDeeplyNestedFilesOpen() async throws {
+    /// Files nested about 2,000 deep used to overflow the stack and kill the app.
+    func testDeeplyNestedQuotesOpen() async throws {
         let model = DocumentModel()
-        model.open(try write(String(repeating: "> ", count: 200) + "deep", to: "deep.md"))
-        try await eventually("file opened") { model.bodyHTML.contains("deep") }
+        for depth in [200, 1_000, 2_000, 8_000, 100_000] {
+            let text = "# Title\n\n" + String(repeating: "> ", count: depth) + "deep"
+            try await open(try write(text, to: "quotes-\(depth).md"), in: model)
+            XCTAssertTrue(model.bodyHTML.contains("<p>deep</p>"), "\(depth) quotes")
+            XCTAssertEqual(model.bodyHTML.components(separatedBy: "<blockquote>").count - 1, depth)
+            XCTAssertEqual(model.headings.map(\.text), depth <= 1_000 ? ["Title"] : [], "\(depth) quotes")
+        }
+    }
+
+    func testDeeplyNestedInlinesOpen() async throws {
+        let model = DocumentModel()
+        for (name, open, close) in [
+            ("emphasis", "*a **a ", " a** a*"), ("strikethrough", "~~a ~a ", " a~ a~~"), ("image", "![![", "](a)](a)")
+        ] {
+            let text = String(repeating: open, count: 50_000) + "deep" + String(repeating: close, count: 50_000)
+            try await self.open(try write(text, to: "\(name).md"), in: model)
+            XCTAssertTrue(model.bodyHTML.contains("deep"), name)
+        }
+    }
+
+    func testADeeplyNestedFileIsShownInTheWindow() async throws {
+        let quotes = String(repeating: "> ", count: 100_000)
+        let web = try await openWindow(try write("# Title\n\n\(quotes)deep\n\nend", to: "deep.md"))
+        do {
+            try await eventually("text shown") {
+                let text = try await self.string(web, "document.querySelector('.markdown-body').textContent")
+                return text.contains("deep") && text.contains("end")
+            }
+        } catch {
+            let state = try await string(web, """
+                document.readyState + ', ' + document.querySelectorAll('blockquote').length + ' quotes, text: '
+                  + document.querySelector('.markdown-body').textContent.trim().slice(0, 80)
+                """)
+            XCTFail("\(error), page: \(state)")
+        }
+    }
+
+    /// Quick Look renders on a thread of its host, whose stack may be only 512 KB.
+    func testDeeplyNestedFilesRenderOnASmallStack() async throws {
+        for depth in [1_000, 100_000] {
+            let html: String = await withCheckedContinuation { continuation in
+                let thread = Thread {
+                    let text = "$x^2$\n\n" + String(repeating: "> ", count: depth) + "deep"
+                    continuation.resume(returning: MarkdownRenderer.render(markdown: text, preRenderMath: true).html)
+                }
+                thread.stackSize = 512 << 10
+                thread.start()
+            }
+            XCTAssertTrue(html.contains("<p>deep</p>"), "\(depth) quotes")
+            XCTAssertEqual(html.contains("<math"), depth <= 1_000, "\(depth) quotes")
+        }
     }
 
     func testMermaidLoadsOnlyOnceADiagramIsAdded() async throws {

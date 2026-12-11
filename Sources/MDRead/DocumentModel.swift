@@ -124,9 +124,6 @@ final class DocumentModel {
                     )
                 })
             }
-            // Rendering recurses per nesting level; the 512 KB of a Task or queue
-            // thread overflows on documents the main thread's 8 MB can take.
-            thread.stackSize = 8 << 20
             thread.qualityOfService = .userInitiated
             thread.start()
         }

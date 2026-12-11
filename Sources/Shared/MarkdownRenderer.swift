@@ -1,5 +1,7 @@
 import Foundation
 import Markdown
+import cmark_gfm
+import cmark_gfm_extensions
 
 /// Converts a Markdown document into the HTML body that the reader renders.
 ///
@@ -29,19 +31,80 @@ struct MarkdownRenderer {
     private var usedSlugs: [String: Int] = [:]
     private var collected: [Section] = []
 
-    static func render(markdown: String, preRenderMath: Bool = false) -> Result {
-        var renderer = MarkdownRenderer()
-        renderer.preRenderMath = preRenderMath
-        let document = Document(parsing: markdown)
-        let body = renderer.renderChildren(of: document)
+    /// Deepest tree that swift-markdown may convert: 1,000 block quotes, the
+    /// document, the paragraph and some inline markup.
+    private static let maxDepth = 1_024
 
-        let words = countWords(in: markdown)
-        return Result(
-            html: body,
-            headings: renderer.collected,
-            wordCount: words,
-            readingMinutes: max(1, Int((Double(words) / 220.0).rounded(.up)))
-        )
+    static func render(markdown: String, preRenderMath: Bool = false) -> Result {
+        // swift-markdown and the traversal below recurse per nesting level, up to
+        // 12 KB each, which the caller's thread may not have room for.
+        onLargeStack {
+            var renderer = MarkdownRenderer()
+            renderer.preRenderMath = preRenderMath
+            let body = deeplyNestedHTML(markdown)
+                ?? renderer.renderChildren(of: Document(parsing: markdown))
+
+            let words = countWords(in: markdown)
+            return Result(
+                html: body,
+                headings: renderer.collected,
+                wordCount: words,
+                readingMinutes: max(1, Int((Double(words) / 220.0).rounded(.up)))
+            )
+        }
+    }
+
+    private static func onLargeStack<T>(_ work: @escaping () -> T) -> T {
+        var result: T?
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            result = work()
+            done.signal()
+        }
+        thread.stackSize = 64 << 20
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        done.wait()
+        return result!
+    }
+
+    /// The document as plain cmark HTML when it is nested deeper than `maxDepth`,
+    /// else nil. cmark parses and renders in loops, so such files are safe here.
+    /// (It recurses only into nested lists, whose depth costs quadratic file size.)
+    /// shortcut: no heading anchors, raw HTML, diagrams, table wrappers or Quick Look
+    /// math in such a file; upgrade if a real document ever gets this deep.
+    private static func deeplyNestedHTML(_ markdown: String) -> String? {
+        // Same options and extensions as swift-markdown, so the depth is the same.
+        cmark_gfm_core_extensions_ensure_registered()
+        let options = CMARK_OPT_TABLE_SPANS | CMARK_OPT_SMART
+        let parser = cmark_parser_new(options)
+        defer { cmark_parser_free(parser) }
+        for name in ["table", "strikethrough", "tasklist"] {
+            cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name))
+        }
+        cmark_parser_feed(parser, markdown, markdown.utf8.count)
+        let document = cmark_parser_finish(parser)
+        defer { cmark_node_free(document) }
+
+        var node = document
+        var depth = 0
+        while depth <= maxDepth {
+            if let child = cmark_node_first_child(node) {
+                node = child
+                depth += 1
+                continue
+            }
+            while cmark_node_next(node) == nil {
+                guard let parent = cmark_node_parent(node) else { return nil }
+                node = parent
+                depth -= 1
+            }
+            node = cmark_node_next(node)
+        }
+
+        guard let html = cmark_render_html(document, options, cmark_parser_get_syntax_extensions(parser)) else { return nil }
+        defer { free(html) }
+        return String(cString: html)
     }
 
     // MARK: - Traversal
