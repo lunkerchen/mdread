@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MDRead 產品介紹</title>
+<meta name="claude:search" content="MDRead 的單頁產品介紹。說明這款 macOS 唯讀 Markdown 閱讀器能做什麼、如何開啟文件、如何建置安裝，並附常見問題。紫色主視覺，搭配 app 實際輸出的畫面。也可稱為 landing page 或產品首頁。">
+<meta name="description" content="macOS 上的唯讀 Markdown 閱讀器。圖表、表格與數學公式都在本機渲染，全程不連網。開放原始碼，MIT 授權。">
+<meta property="og:title" content="MDRead：macOS 上的唯讀 Markdown 閱讀器">
+<meta property="og:description" content="圖表、表格與數學公式都在本機渲染，全程不連網。">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/site/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;700&family=Geist+Mono&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#fff,#181818);--ink:light-dark(#16161d,#f2f2f5);--soft:light-dark(#555866,#b4b6c2);
+  --rule:light-dark(#dcdde4,#3a3a42);--link:light-dark(#4a3bc9,#b3a8ff);
+  --violet:#4a3bc9;--night:#1b1547;--lilac:#d9d4ff;
+  --sans:Geist,"Noto Sans TC","PingFang TC",sans-serif;--mono:"Geist Mono","Noto Sans TC",ui-monospace,monospace;
+  --ease:cubic-bezier(.32,.72,0,1)
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%;height:auto}
+h1,h2,h3,p,pre,dl,dd,ol,figure{margin:0;padding:0}
+h1,h2,h3{font-weight:700;line-height:1.2;text-wrap:balance}
+h1{font-size:clamp(1.875rem,5.4vw,3.75rem);line-height:1.15}
+h2{font-size:clamp(1.875rem,3.6vw,2.25rem)}
+h3{font-size:1.25rem}
+p{text-wrap:pretty}
+a{color:inherit}
+code,pre,kbd{font-family:var(--mono)}
+code{overflow-wrap:anywhere}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px;border-radius:4px}
+.wrap{width:min(1160px,100% - 48px);margin-inline:auto}
+.soft{color:var(--soft)}
+.skip{position:absolute;left:16px;top:-64px;background:#fff;color:#16161d;padding:8px 12px;border-radius:8px;z-index:9}
+.skip:focus{top:16px}
+
+/* 首屏 */
+.hero{background:var(--violet);color:#fff;overflow:clip}
+nav{display:flex;align-items:center;gap:24px;padding-block:16px}
+nav a{text-decoration:none;font-size:.875rem;font-weight:500;line-height:44px}
+nav .brand{display:flex;align-items:center;gap:8px;font-size:1.125rem;font-weight:700;margin-right:auto}
+nav a:not(.brand):hover{text-decoration:underline;text-underline-offset:4px}
+.intro{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px 64px;align-items:end;padding-block:40px 48px}
+.intro p{font-size:1.125rem;max-width:34em}
+.act{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:#fff;color:#2e2399;font:600 1rem/1.5 var(--sans);text-decoration:none;cursor:pointer;transition:background .4s var(--ease),transform .4s var(--ease)}
+.btn:hover{background:var(--lilac)}
+.btn:active{transform:scale(.98)}
+.intro .act span{font-size:.875rem;color:#e6e2ff}
+.stage{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));height:clamp(320px,44vw,540px)}
+.raw{grid-area:1/1/2/7;background:var(--night);color:#cfc9ff;border-radius:16px 16px 0 0;padding:24px;font-size:.875rem;line-height:1.75;overflow:hidden;white-space:pre;margin-top:32px}
+.page{grid-area:1/5/2/13;background:#fbfbfd;border-radius:16px 16px 0 0;overflow:hidden;box-shadow:0 24px 64px rgba(16,10,60,.45)}
+.page img{width:100%}
+
+/* 內容段落 */
+.band{padding-block:clamp(64px,9vw,96px)}
+.head{display:grid;gap:12px;max-width:680px;margin-bottom:40px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;list-style:none}
+.ways li{display:grid;grid-template-rows:subgrid;grid-row:span 3;gap:8px;border-top:2px solid var(--link);padding-top:16px}
+.ways code{font-size:.875rem;color:var(--link);align-self:start}
+.lilac{background:var(--lilac);color:#16161d}
+.lilac .soft{color:#46425f}
+.wide{background:#fff;border-radius:16px;padding:clamp(12px,2.4vw,32px)}
+.wide img{width:100%}
+.three{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px 32px;margin-top:48px}
+.three figure{display:grid;gap:16px;align-content:start}
+.three .pic{background:#fbfbfd;border-radius:16px;height:260px;overflow:hidden;display:grid;align-items:center}
+.three .pic img{width:100%}
+.three .top img{height:100%;object-fit:cover;object-position:left top}
+figcaption h3{margin-bottom:4px}
+.pdf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:64px;align-items:center}
+.sheet{height:560px;overflow:hidden;border-radius:16px;background:#0f1015;border:1px solid var(--rule)}
+.keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin-top:32px}
+.keys div{display:flex;justify-content:space-between;gap:12px;padding-block:8px;border-bottom:1px solid var(--rule)}
+kbd{font-size:.875rem;color:var(--link);white-space:nowrap}
+
+/* 隱私 */
+.quiet{background:var(--violet);color:#fff}
+.quiet h2{font-size:clamp(2.25rem,5.4vw,3.75rem);line-height:1.3;max-width:16em}
+.quiet h2 span{transition:opacity .8s var(--ease)}
+.quiet h2 .dim{opacity:.35}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin-top:64px}
+.facts p{color:#e6e2ff}
+.facts h3{margin-bottom:8px}
+
+/* 安裝 */
+.setup{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:32px 64px;align-items:start}
+.cmd{background:var(--night);color:#eceaff;border-radius:16px;padding:16px}
+.cmd pre{overflow-x:auto;padding:8px;font-size:.875rem;line-height:1.85}
+.cmd .btn{margin:8px}
+details{border-bottom:1px solid var(--rule)}
+summary{cursor:pointer;padding-block:16px;font-weight:700;font-size:1.125rem}
+summary:hover{color:var(--link)}
+details p{padding-bottom:24px;max-width:44em;color:var(--soft)}
+.end{background:var(--night);color:#fff;padding-block:64px 32px}
+.end .act{margin-bottom:64px}
+footer{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:.875rem;color:#cfc9ff}
+footer a{line-height:32px}
+footer span{margin-right:auto;line-height:32px}
+
+@media(max-width:800px){
+  .intro,.pdf,.setup,.ways,.facts{grid-template-columns:minmax(0,1fr)}
+  .intro{padding-block:24px 40px}
+  .pdf{gap:40px}
+  .facts{margin-top:40px}
+  nav a:not(.brand,.keep){display:none}
+}
+@media(max-width:600px){
+  .wrap{width:calc(100% - 32px)}
+  .three,.keys{grid-template-columns:minmax(0,1fr)}
+  .three .pic{height:200px}
+  .stage{height:420px}
+  .raw{grid-area:1/1/2/13;margin:0;padding:16px;font-size:.75rem}
+  .page{grid-area:1/2/2/13;margin-top:136px;margin-right:-16px;border-radius:16px 0 0 0}
+  .page img{width:560px;max-width:none}
+  .sheet{height:440px}
+  .wide{overflow-x:auto}
+  .wide img{width:640px;max-width:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要內容</a>
+<header class="hero">
+  <nav class="wrap" aria-label="主選單">
+    <a class="brand" href="#main"><img src="assets/site/icon.png" width="36" height="36" alt="">MDRead</a>
+    <a href="#features">功能</a>
+    <a href="#privacy">隱私</a>
+    <a href="#faq">常見問題</a>
+    <a class="keep" href="#install">安裝</a>
+  </nav>
+  <div class="wrap intro">
+    <h1>AI 寫的 Markdown，<br>終於好讀了</h1>
+    <div>
+      <p>MDRead 是 macOS 上的唯讀 Markdown 閱讀器。圖表、表格與數學公式都在你的 Mac 上畫好，全程不連網。</p>
+      <div class="act">
+        <a class="btn" href="https://github.com/lunkerchen/mdread">到 GitHub 取得原始碼</a>
+        <span>MIT 授權，macOS 14 以上</span>
+      </div>
+    </div>
+  </div>
+  <div class="wrap stage">
+    <pre class="raw" aria-label="Markdown 原始碼"># 離線同步機制設計
+
+手機在沒有訊號時仍要能記帳。這份文件說明
+
+```mermaid
+flowchart LR
+    A[新增帳目] --&gt; B{有網路?}
+    B --&gt;|有| C[送到伺服器]
+    B --&gt;|沒有| D[存進本機佇列]
+    D --&gt; E[恢復連線]
+    E --&gt; C
+    C --&gt; F[更新畫面]
+```
+
+## 合併規則
+
+| 情況 | 處理方式 | 需要使用者確認 |
+| :--- | :--- | :---: |
+| 只有一邊修改 | 採用修改過的版本 | 否 |
+| 兩邊改不同欄位 | 逐欄合併 | 否 |
+| 兩邊改同一欄位 | 保留兩份並提示 | 是 |</pre>
+    <div class="page"><img src="assets/site/page-light.webp" width="2112" height="2280" alt="同一份文件在 MDRead 中的樣子：清楚的標題、畫好的流程圖與表格"></div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="band">
+    <div class="wrap">
+      <div class="head">
+        <h2>讀一份 .md，不必先打開編輯器</h2>
+        <p class="soft">編輯器負責寫，MDRead 負責讀。三種方式都能把文件交給它。</p>
+      </div>
+      <ol class="ways">
+        <li><h3>拖進視窗</h3><p class="soft">把檔案拖進 MDRead，或按 ⌘O 選擇檔案。</p><code>⌘O</code></li>
+        <li><h3>從終端機開啟</h3><p class="soft">一行指令打開文件，也能直接匯出 PDF。</p><code>open -a MDRead.app --args --open /path/to/file.md</code></li>
+        <li><h3>由 AI agent 遞過來</h3><p class="soft">agent 寫完後呼叫網址，文件就出現在你眼前。</p><code>mdread://open?path=/path/to/file.md</code></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band lilac" id="features">
+    <div class="wrap">
+      <div class="head">
+        <h2>流程圖就該是圖</h2>
+        <p class="soft">支援 18 種 Mermaid 圖表。圖太大時展開到全螢幕，平移縮放都不會糊。</p>
+      </div>
+      <div class="wide" tabindex="0" role="group" aria-label="流程圖，可左右捲動"><img src="assets/site/diagram.webp" width="1888" height="374" loading="lazy" alt="MDRead 畫出的 Mermaid 流程圖，從新增帳目到更新畫面"></div>
+      <div class="three">
+        <figure>
+          <div class="pic"><img src="assets/site/math.webp" width="1000" height="150" loading="lazy" alt="以 KaTeX 排版的重試間隔公式"></div>
+          <figcaption><h3>數學公式直接排好</h3><p class="soft">以 KaTeX 排版，行內公式與獨立公式都支援。</p></figcaption>
+        </figure>
+        <figure>
+          <div class="pic top"><img src="assets/site/outline.webp" width="1440" height="884" loading="lazy" alt="MDRead 左側的文件大綱，標出目前讀到的章節"></div>
+          <figcaption><h3>長文件也知道讀到哪</h3><p class="soft">側邊大綱隨捲動同步，並顯示字數與閱讀時間。</p></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap pdf">
+      <div class="sheet"><img src="assets/site/page-dark.webp" width="2112" height="4040" loading="lazy" alt="深色主題匯出的 PDF，整份文件是一張連續長頁"></div>
+      <div>
+        <div class="head" style="margin:0">
+          <h2>匯出的 PDF，<br>不會把表格切成兩半</h2>
+          <p class="soft">整份文件輸出成一張連續長頁，沿用你正在看的淺色或深色主題，沒有浮水印。</p>
+          <p class="soft">檔案在別處改動並存檔後，畫面會自動更新，你不必重新開啟。</p>
+        </div>
+        <dl class="keys">
+          <div><dt>匯出 PDF</dt><dd><kbd>⇧⌘P</kbd></dd></div>
+          <div><dt>在文件中尋找</dt><dd><kbd>⌘F</kbd></dd></div>
+          <div><dt>切換大綱</dt><dd><kbd>⌥⌘S</kbd></dd></div>
+          <div><dt>重新載入</dt><dd><kbd>⌘R</kbd></dd></div>
+          <div><dt>放大與縮小</dt><dd><kbd>⌘+ ⌘−</kbd></dd></div>
+          <div><dt>實際大小</dt><dd><kbd>⌘0</kbd></dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="band quiet" id="privacy">
+    <div class="wrap">
+      <h2 id="tag"><span>文件</span><span>留在</span><span>你的</span><span> Mac 上，</span><br><span>打開它，</span><span>不會</span><span>驚動</span><span>任何</span><span>伺服器。</span></h2>
+      <div class="facts">
+        <div><h3>資源全在 app 裡</h3><p>Mermaid、KaTeX 與字型都已打包，離線也能完整顯示。</p></div>
+        <div><h3>文件發不出請求</h3><p>頁面以 <code>default-src 'none'</code> 執行，內容無法自行對外連線。</p></div>
+        <div><h3>原始碼全部公開</h3><p>從解析到繪製都看得到，以 MIT 授權釋出。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="install">
+    <div class="wrap setup">
+      <div class="head" style="margin:0">
+        <h2>自己建置，<br>幾行指令就好</h2>
+        <p class="soft">目前沒有提供現成的安裝檔，需要從原始碼建置。請先準備 macOS 14 以上、Xcode 16 以上與 Homebrew，不需要 Apple 開發者帳號。</p>
+      </div>
+      <div class="cmd">
+        <pre id="cmd" tabindex="0">git clone https://github.com/lunkerchen/mdread.git
+cd mdread
+brew install xcodegen
+xcodegen generate
+xcodebuild -project MDRead.xcodeproj -scheme MDRead \
+  -configuration Debug -derivedDataPath ./build build
+open ./build/Build/Products/Debug/MDRead.app</pre>
+        <button class="btn" id="copy" type="button" aria-live="polite">複製指令</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="faq" style="padding-top:0">
+    <div class="wrap">
+      <div class="head" style="margin-bottom:16px"><h2>常見問題</h2></div>
+      <details open><summary>可以用它編輯 Markdown 嗎？</summary><p>不行，這是刻意的。MDRead 只負責閱讀，寫作請繼續用你習慣的編輯器。存檔後，MDRead 會自動更新畫面。</p></details>
+      <details><summary>在 Finder 按空白鍵能預覽嗎？</summary><p>可以，但要用 Apple 開發憑證簽署後建置，macOS 才會採用這個預覽擴充。預覽會顯示表格與數學公式，不會畫出 Mermaid 圖表。</p></details>
+      <details><summary>怎麼設成 .md 的預設閱讀器？</summary><p>把 MDRead.app 放進「應用程式」資料夾，在 Finder 對任一 .md 檔按右鍵，選「取得資訊」，把打開方式改成 MDRead，再按「全部更改」。</p></details>
+      <details><summary>介面有哪些語言？</summary><p>共 16 種，包含繁體中文、英文、日文，以及由右至左排版的阿拉伯文。在設定中切換後立即生效。文件內容不會被翻譯。</p></details>
+      <details><summary>需要付費嗎？</summary><p>不需要。MDRead 以 MIT 授權開放原始碼，可以自由使用與修改。</p></details>
+      <details><summary>有 Windows 或 iPhone 版本嗎？</summary><p>沒有。MDRead 是 macOS 原生 app，需要 macOS 14 以上。</p></details>
+    </div>
+  </section>
+</main>
+
+<div class="end">
+  <div class="wrap">
+    <h2>下一份 Markdown，用讀的</h2>
+    <div class="act"><a class="btn" href="https://github.com/lunkerchen/mdread">到 GitHub 取得原始碼</a></div>
+    <footer>
+      <span>MDRead</span>
+      <a href="https://github.com/lunkerchen/mdread/blob/master/README.md">說明文件</a>
+      <a href="https://github.com/lunkerchen/mdread/blob/master/LICENSE">MIT 授權</a>
+      <a href="https://github.com/lunkerchen/mdread/blob/master/Resources/vendor/THIRD_PARTY_NOTICES.md">第三方元件</a>
+      <a href="https://github.com/lunkerchen/mdread/issues">回報問題</a>
+    </footer>
+  </div>
+</div>
+
+<script>
+{
+  const copy = document.getElementById('copy');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById('cmd').textContent);
+      copy.textContent = '已複製';
+    } catch {
+      getSelection().selectAllChildren(document.getElementById('cmd'));
+      copy.textContent = '已選取，請按 ⌘C';
+    }
+    setTimeout(() => { copy.textContent = '複製指令'; }, 2000);
+  });
+
+  const tag = document.getElementById('tag');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const words = [...tag.querySelectorAll('span')];
+    words.forEach((word, i) => { word.classList.add('dim'); word.style.transitionDelay = `${i * 120}ms`; });
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      words.forEach(word => word.classList.remove('dim'));
+      seen.disconnect();
+    }, { rootMargin: '0px 0px -25% 0px' });
+    seen.observe(tag);
+  }
+}
+</script>
+</body>
+</html>
